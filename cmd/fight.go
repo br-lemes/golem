@@ -10,6 +10,7 @@ import (
 	"github.com/br-lemes/golem/pkg/console"
 	"github.com/br-lemes/golem/pkg/routine"
 	"github.com/br-lemes/golem/pkg/schemas"
+	"github.com/br-lemes/golem/pkg/stock"
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
 )
@@ -63,10 +64,6 @@ Arguments:
 		if err != nil {
 			return err
 		}
-		err = fightItemValidate(itemFlags)
-		if err != nil {
-			return err
-		}
 		options, err := flags.options(0, 1)
 		if err != nil {
 			return err
@@ -81,6 +78,10 @@ Arguments:
 			return err
 		}
 		name = character.Name
+		err = fightItemValidate(itemFlags, character)
+		if err != nil {
+			return err
+		}
 		err = fightFoodValidate(character, options)
 		if err != nil {
 			return err
@@ -287,7 +288,7 @@ func fightValidate(monster string, flags fightFlags, boss bool) error {
 	return nil
 }
 
-func fightItemValidate(flags fightItemFlags) error {
+func fightItemValidate(flags fightItemFlags, character schemas.CharacterSchema) error {
 	if len(flags.Use) == 0 {
 		return validateFightItems(flags, nil)
 	}
@@ -295,13 +296,10 @@ func fightItemValidate(flags fightItemFlags) error {
 	if err != nil {
 		return err
 	}
-	bank := make(map[string]int)
-	for _, item := range bankItems {
-		if item.Code != "" {
-			bank[item.Code] += item.Quantity
-		}
-	}
-	return validateFightItems(flags, bank)
+	owned := stock.ItemQuantities(bankItems, []schemas.CharacterSchema{
+		character,
+	})
+	return validateFightItems(flags, owned)
 }
 
 func validateFightItems(flags fightItemFlags, bank map[string]int) error {
@@ -326,7 +324,7 @@ func validateFightItems(flags fightItemFlags, bank map[string]int) error {
 	}
 	for code, count := range uses {
 		if bank[code] < count {
-			return fmt.Errorf("item %s is not available in the bank", code)
+			return fmt.Errorf("item %s is not available", code)
 		}
 	}
 	return nil
