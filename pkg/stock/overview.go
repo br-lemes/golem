@@ -346,7 +346,7 @@ func catalogItems() map[string]*schemas.ItemSchema {
 
 func npcOffers() map[string][]schemas.SimpleNPCItemSchema {
 	offers := map[string][]schemas.SimpleNPCItemSchema{}
-	for _, npc := range catalog.NpcsDetails.All() {
+	for _, npc := range catalog.Npcs().All() {
 		if npc.Items == nil {
 			continue
 		}

@@ -96,7 +96,7 @@ var priceCmd = &cobra.Command{
 			Sell:    summarizeOrders(sells),
 			History: summarizeHistory(history),
 		}
-		npcItem, exists := catalog.NpcsItems.Get(code)
+		npcItem, exists := catalog.Npcs().Items().Get(code)
 		if exists {
 			result.NPCSell = npcItem.SellPrice
 		}

@@ -41,6 +41,6 @@ func excess(stocks []models.Stock, quantities map[string]int, sell string, sella
 }
 
 func sellable(code, npc string) bool {
-	item, ok := catalog.NpcsItems.Get(code)
+	item, ok := catalog.Npcs().Items().Get(code)
 	return ok && item.SellPrice != nil && *item.SellPrice > 0 && (npc == "" || npc == "all" || item.Npc == npc)
 }

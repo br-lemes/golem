@@ -9,7 +9,7 @@ templ dataTableHeader(state dataTableState) {
 	{{ filterSummary := filterSummary(state.Query.Filters) }}
 	<div class="card-header">
 		<div class="align-items-center flex-fill g-2 row">
-			<div class="col-md-4 d-flex justify-content-center justify-content-md-start">
+			<div class="col-md-4 d-flex gap-2 justify-content-center justify-content-md-start">
 				if state.Refresh == RefreshAuto {
 					<div class="input-icon">
 						<span class="input-icon-addon">
@@ -51,6 +51,9 @@ templ dataTableHeader(state dataTableState) {
 					>
 						<i aria-hidden="true" class="ti ti-filter"></i>
 					</button>
+				}
+				if state.Toolbar != nil {
+					@state.Toolbar
 				}
 			</div>
 			<div class="col-md-4 text-center" data-swr-region="summary">

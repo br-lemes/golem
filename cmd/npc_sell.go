@@ -51,7 +51,7 @@ Arguments:
 		}
 
 		var exists bool
-		npcSellData.item, exists = catalog.NpcsItems.Get(code)
+		npcSellData.item, exists = catalog.Npcs().Items().Get(code)
 		if npcSellData.item == nil || !exists {
 			return fmt.Errorf("invalid item %q: allowed values are %v", args[1], completion.GetNPCSellItems())
 		}

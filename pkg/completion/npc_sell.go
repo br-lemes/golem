@@ -15,7 +15,7 @@ func (b *CompletionBuilder) NPCSell(count int) *CompletionBuilder {
 }
 
 func GetNPCSellItems() []string {
-	items := catalog.NpcsItems.Filter(func(item *schemas.NPCItemSchema) bool {
+	items := catalog.Npcs().Items().Filter(func(item *schemas.NPCItemSchema) bool {
 		if item.SellPrice != nil && *item.SellPrice > 0 {
 			return true
 		}

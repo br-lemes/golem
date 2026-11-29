@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/br-lemes/golem/pkg/cache"
+	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/stock"
 	"github.com/br-lemes/golem/ui/components/artifact"
 	"github.com/br-lemes/golem/ui/components/datatable"
@@ -35,7 +36,8 @@ func init() {
 		Path:  "/cache/stock/excess",
 		Icon:  "ti-chart-bar",
 		Handler: func(request *http.Request) (templ.Component, int) {
-			result, err := stock.Excess(cache.ListStocks(), "")
+			sell := request.URL.Query().Get("sell")
+			result, err := stock.Excess(cache.ListStocks(), sell)
 			if err != nil {
 				return error500.Error500(err), http.StatusInternalServerError
 			}
@@ -46,12 +48,12 @@ func init() {
 			page := datatable.Prepare(items, query, columns)
 			query.Page = page.Page
 			refreshPeriod := datatable.RefreshPeriodFromRequest(request)
-			return List(page, query, refreshPeriod), http.StatusOK
+			return List(page, query, refreshPeriod, sell), http.StatusOK
 		},
 	})
 }
 
-templ List(page datatable.Page[item], query datatable.Query, refreshPeriod int) {
+templ List(page datatable.Page[item], query datatable.Query, refreshPeriod int, sell string) {
 	@layouts.Base(layouts.Props{Route: route}) {
 		<div class="card">
 			@datatable.DataTable(datatable.DataTableProps[item]{
@@ -63,10 +65,26 @@ templ List(page datatable.Page[item], query datatable.Query, refreshPeriod int) 
 				RefreshPeriod: refreshPeriod,
 				Diff:          true,
 				RowKey:        func(item item) string { return item.Code },
+				Toolbar:       sellFilter(sell),
 				Columns:       columns,
 			})
 		</div>
 	}
+}
+
+templ sellFilter(selected string) {
+	<select
+		aria-label="Merchant"
+		class="form-select w-auto"
+		data-swr-navigate
+		name="sell"
+	>
+		<option selected?={ selected == "" } value="">None</option>
+		<option selected?={ selected == "all" } value="all">All</option>
+		for _, npc := range catalog.Npcs().Buyers().All() {
+			<option selected?={ selected == npc.Code } value={ npc.Code }>{ npc.Name }</option>
+		}
+	</select>
 }
 
 templ cell(stock item) {

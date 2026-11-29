@@ -105,7 +105,7 @@ func dependenciesIgnoredStockCodes(stocks []models.Stock, quantities map[string]
 
 func dependencyTree(codes []string, quantities map[string]int, expand bool, includeLevels bool, ignoredStockCodes map[string]bool) map[string]any {
 	items := catalog.Items().All()
-	npcItems := catalog.NpcsItems.All()
+	npcItems := catalog.Npcs().Items().All()
 	levels := map[string]int(nil)
 	if includeLevels {
 		levels = make(map[string]int, len(items))

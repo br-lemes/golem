@@ -90,10 +90,14 @@ document.addEventListener("change", (event: Event) => {
 		return;
 	}
 	const url = new URL(window.location.href);
-	if (select.value === defaultSize) {
-		url.searchParams.delete("size");
+	const name = select.name || "size";
+	if (
+		(name === "size" && select.value === defaultSize) ||
+		select.value === ""
+	) {
+		url.searchParams.delete(name);
 	} else {
-		url.searchParams.set("size", select.value);
+		url.searchParams.set(name, select.value);
 	}
 	url.searchParams.delete("page");
 	void navigate(url.href);

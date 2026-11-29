@@ -48,7 +48,7 @@ Arguments:
 		}
 
 		if !isCraftable(*item) {
-			npcItem, found := catalog.NpcsItems.Get(code)
+			npcItem, found := catalog.Npcs().Items().Get(code)
 			if !found || npcItem.BuyPrice == nil || *npcItem.BuyPrice <= 0 {
 				return fmt.Errorf("item is not craftable or available from an NPC: %s", code)
 			}

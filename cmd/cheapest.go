@@ -110,7 +110,7 @@ func itemCraftCost(code string, visiting map[string]bool) craftCost {
 }
 
 func sourceCost(code string) craftCost {
-	for _, npcItem := range catalog.NpcsItems.All() {
+	for _, npcItem := range catalog.Npcs().Items().All() {
 		if npcItem.Code != code || npcItem.BuyPrice == nil {
 			continue
 		}
@@ -197,7 +197,7 @@ func dependsOnTasksCoin(code string, visiting map[string]bool) bool {
 	visiting[code] = true
 	defer delete(visiting, code)
 
-	for _, npcItem := range catalog.NpcsItems.All() {
+	for _, npcItem := range catalog.Npcs().Items().All() {
 		if npcItem.Code == code && npcItem.Currency == "tasks_coin" {
 			return true
 		}

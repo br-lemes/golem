@@ -25,7 +25,7 @@ var stockExcessCmd = &cobra.Command{
 			return err
 		}
 		if flags.Sell != "" && flags.Sell != "all" {
-			_, ok := catalog.NpcsDetails.Get(flags.Sell)
+			_, ok := catalog.Npcs().Get(flags.Sell)
 			if !ok {
 				return fmt.Errorf("unknown NPC %q", flags.Sell)
 			}
@@ -51,7 +51,7 @@ func init() {
 		args []string,
 		toComplete string,
 	) ([]string, cobra.ShellCompDirective) {
-		return append([]string{"all"}, catalog.NpcsDetails.Keys()...), cobra.ShellCompDirectiveNoFileComp
+		return append([]string{"all"}, catalog.Npcs().Buyers().Keys()...), cobra.ShellCompDirectiveNoFileComp
 	})
 	if err != nil {
 		panic(err)

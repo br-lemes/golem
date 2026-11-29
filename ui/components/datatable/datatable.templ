@@ -28,6 +28,7 @@ type DataTableProps[T any] struct {
 	RowHref       func(T) string
 	Diff          bool
 	RowKey        func(T) string
+	Toolbar       templ.Component
 }
 
 const (
@@ -74,6 +75,7 @@ type dataTableState struct {
 	Refresh       string
 	RefreshPeriod int
 	Rows          []dataTableRow
+	Toolbar       templ.Component
 	TotalItems    *int
 }
 
@@ -92,6 +94,7 @@ func DataTable[T any](props DataTableProps[T]) templ.Component {
 		Refresh:       props.Refresh,
 		RefreshPeriod: props.RefreshPeriod,
 		Rows:          buildRows(props),
+		Toolbar:       props.Toolbar,
 		TotalItems:    props.TotalItems,
 	})
 }
