@@ -79,15 +79,12 @@ func requirements(stocks map[string]models.Stock, quantities map[string]int, cod
 			continue
 		}
 		stock, configured := stocks[code]
-		if configured && !stock.Enabled {
-			continue
-		}
 		item := ItemStock{
 			Current: quantities[code],
 			Needed:  quantity,
 			Demand:  required[code],
 		}
-		if configured && stock.Mode != "" {
+		if configured && stock.Enabled && stock.Mode != "" {
 			item = itemStock(stock, quantities[code])
 			item.Needed = quantity
 			item.Demand = demand(stock, required[code])

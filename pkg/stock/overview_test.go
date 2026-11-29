@@ -149,6 +149,31 @@ func TestRequirementsFiltersOutputAfterExpansion(t *testing.T) {
 	}
 }
 
+func TestRequirementsIncludesDisabledItemWithExternalDemand(t *testing.T) {
+	stocks := map[string]models.Stock{
+		"gold_bar": {
+			Code:     "gold_bar",
+			Quantity: 1,
+			Mode:     models.StockModeExact,
+			Enabled:  true,
+		},
+		"gold_ore": {
+			Code:     "gold_ore",
+			Quantity: 100,
+			Mode:     models.StockModeSafety,
+			Enabled:  false,
+		},
+	}
+	result := requirements(stocks, map[string]int{"gold_ore": 2}, nil, false)
+	ore, ok := result["gold_ore"]
+	if !ok {
+		t.Fatalf("requirements() = %#v, want gold_ore from external demand", result)
+	}
+	if ore.Current != 2 || ore.Needed != 8 || ore.Demand != 10 || ore.Safety != 0 || ore.Target != 0 {
+		t.Fatalf("gold_ore = %#v", ore)
+	}
+}
+
 func TestRecipeRequirementsReservesDirectTargets(t *testing.T) {
 	craftItems := []schemas.SimpleItemSchema{{Code: "ash_wood", Quantity: 10}}
 	craftQuantity := 1
