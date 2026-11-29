@@ -35,7 +35,7 @@ func init() {
 		Path:  "/cache/stock/excess",
 		Icon:  "ti-chart-bar",
 		Handler: func(request *http.Request) (templ.Component, int) {
-			result, err := stock.Excess(cache.ListStocks(), false, "")
+			result, err := stock.Excess(cache.ListStocks(), "")
 			if err != nil {
 				return error500.Error500(err), http.StatusInternalServerError
 			}

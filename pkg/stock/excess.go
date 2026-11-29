@@ -11,21 +11,21 @@ type ItemExcess struct {
 	Excess   int `json:"excess"`
 }
 
-func Excess(stocks []models.Stock, all bool, sell string) (map[string]ItemExcess, error) {
+func Excess(stocks []models.Stock, sell string) (map[string]ItemExcess, error) {
 	quantities, err := heldQuantities()
 	if err != nil {
 		return nil, err
 	}
-	return excess(stocks, quantities, all, sell, sellable), nil
+	return excess(stocks, quantities, sell, sellable), nil
 }
 
-func excess(stocks []models.Stock, quantities map[string]int, all bool, sell string, sellable func(string, string) bool) map[string]ItemExcess {
+func excess(stocks []models.Stock, quantities map[string]int, sell string, sellable func(string, string) bool) map[string]ItemExcess {
 	result := map[string]ItemExcess{}
 	for _, stock := range stocks {
-		if !stock.Enabled || stock.Mode != models.StockModeExact || (!all && sell == "" && stock.Quantity != 0) {
+		if !stock.Enabled || stock.Mode != models.StockModeExact {
 			continue
 		}
-		if (sell != "" && !sellable(stock.Code, sell)) || (sell == "" && !all && sellable(stock.Code, "")) {
+		if (sell != "" && !sellable(stock.Code, sell)) || (sell == "" && sellable(stock.Code, "")) {
 			continue
 		}
 		current := quantities[stock.Code]

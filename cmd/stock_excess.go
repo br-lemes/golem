@@ -12,7 +12,6 @@ import (
 )
 
 type stockExcessFlags struct {
-	All  bool   `flag:"all" desc:"Include all exact stock quantities"`
 	Sell string `flag:"sell" desc:"Include sellable items; optionally limit by NPC"`
 }
 
@@ -32,7 +31,7 @@ var stockExcessCmd = &cobra.Command{
 			}
 		}
 		cmd.SilenceUsage = true
-		excess, err := stock.Excess(cache.ListStocks(), flags.All, flags.Sell)
+		excess, err := stock.Excess(cache.ListStocks(), flags.Sell)
 		if err != nil {
 			return err
 		}

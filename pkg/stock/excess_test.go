@@ -57,18 +57,13 @@ func TestExcess(t *testing.T) {
 		return (code == "golden_egg" || code == "wolf_ears") && (npc == "" || npc == "all" || npc == "monk")
 	}
 
-	result := excess(stocks, quantities, false, "", sellable)
-	if len(result) != 1 || result["raw_chicken"].Excess != 4 {
+	result := excess(stocks, quantities, "", sellable)
+	if len(result) != 2 || result["raw_chicken"].Excess != 4 || result["iron_sword"].Excess != 2 {
 		t.Fatalf("excess() = %#v", result)
 	}
 
-	result = excess(stocks, quantities, false, "all", sellable)
+	result = excess(stocks, quantities, "all", sellable)
 	if len(result) != 2 || result["golden_egg"].Excess != 2 || result["wolf_ears"].Excess != 3 {
 		t.Fatalf("sell excess() = %#v", result)
-	}
-
-	result = excess(stocks, quantities, true, "", sellable)
-	if len(result) != 4 || result["iron_sword"].Excess != 2 {
-		t.Fatalf("all excess() = %#v", result)
 	}
 }
