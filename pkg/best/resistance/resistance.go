@@ -61,7 +61,8 @@ func Find(monster schemas.MonsterSchema, character schemas.CharacterSchema, opti
 		groupSlots := slots[i:j]
 		best := bestGroup(groupSlots, itemType, candidates, options.Available)
 		for _, slot := range groupSlots {
-			if item, ok := best[slot]; ok {
+			item, ok := best[slot]
+			if ok {
 				chosen[slot] = item.code
 				totals.Fire += item.res.Fire
 				totals.Water += item.res.Water
@@ -93,10 +94,7 @@ func collectCandidates(monster schemas.MonsterSchema, character schemas.Characte
 			continue
 		}
 		res := itemResistances(*item)
-		score := res.Fire*monster.AttackFire +
-			res.Water*monster.AttackWater +
-			res.Earth*monster.AttackEarth +
-			res.Air*monster.AttackAir
+		score := res.Fire*monster.AttackFire + res.Water*monster.AttackWater + res.Earth*monster.AttackEarth + res.Air*monster.AttackAir
 		if score <= 0 {
 			continue
 		}
@@ -193,10 +191,7 @@ func itemResistances(item schemas.ItemSchema) Totals {
 }
 
 func totalDamage(monster schemas.MonsterSchema, res Totals) int {
-	return elementDamage(monster.AttackFire, res.Fire) +
-		elementDamage(monster.AttackWater, res.Water) +
-		elementDamage(monster.AttackEarth, res.Earth) +
-		elementDamage(monster.AttackAir, res.Air)
+	return elementDamage(monster.AttackFire, res.Fire) + elementDamage(monster.AttackWater, res.Water) + elementDamage(monster.AttackEarth, res.Earth) + elementDamage(monster.AttackAir, res.Air)
 }
 
 func elementDamage(attack, resistance int) int {

@@ -79,7 +79,10 @@ func bestResistanceRun(monster string, characters []schemas.CharacterSchema, fla
 			Items:          res.Items,
 		})
 	}
-	return console.Auto(bestResistanceResult{Monster: monster, Characters: result})
+	return console.Auto(bestResistanceResult{
+		Monster:    monster,
+		Characters: result,
+	})
 }
 
 func bestResistanceOptions(characters []schemas.CharacterSchema, flags bestResistanceFlags) (resistance.Options, error) {
