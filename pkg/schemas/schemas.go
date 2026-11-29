@@ -474,10 +474,10 @@ type ClaimPendingItemResponseSchema struct {
 }
 
 type CombatResultSchema struct {
-	CharacterResults []map[string]interface{} `json:"character_results"`
-	Logs             []string                 `json:"logs"`
-	Result           string                   `json:"result"`
-	Turns            int                      `json:"turns"`
+	CharacterResults []map[string]any `json:"character_results"`
+	Logs             []string         `json:"logs"`
+	Result           string           `json:"result"`
+	Turns            int              `json:"turns"`
 }
 
 type CombatSimulationDataSchema struct {
@@ -697,9 +697,9 @@ type ErrorResponseSchema struct {
 }
 
 type ErrorSchema struct {
-	Code    int                     `json:"code"`
-	Data    *map[string]interface{} `json:"data,omitempty"`
-	Message string                  `json:"message"`
+	Code    int             `json:"code"`
+	Data    *map[string]any `json:"data,omitempty"`
+	Message string          `json:"message"`
 }
 
 type EventContentSchema struct {
@@ -910,11 +910,11 @@ type GemTransactionListResponseSchema struct {
 }
 
 type GemTransactionSchema struct {
-	CreatedAt   time.Time              `json:"created_at"`
-	Description string                 `json:"description"`
-	Gems        int                    `json:"gems"`
-	Metadata    map[string]interface{} `json:"metadata"`
-	Type        string                 `json:"type"`
+	CreatedAt   time.Time      `json:"created_at"`
+	Description string         `json:"description"`
+	Gems        int            `json:"gems"`
+	Metadata    map[string]any `json:"metadata"`
+	Type        string         `json:"type"`
 }
 
 type GiveGoldDataSchema struct {
@@ -983,14 +983,14 @@ type ItemSchema struct {
 }
 
 type LogSchema struct {
-	Account            string      `json:"account"`
-	Character          string      `json:"character"`
-	Content            interface{} `json:"content"`
-	Cooldown           int         `json:"cooldown"`
-	CooldownExpiration *time.Time  `json:"cooldown_expiration,omitempty"`
-	CreatedAt          time.Time   `json:"created_at"`
-	Description        string      `json:"description"`
-	Type               string      `json:"type"`
+	Account            string     `json:"account"`
+	Character          string     `json:"character"`
+	Content            any        `json:"content"`
+	Cooldown           int        `json:"cooldown"`
+	CooldownExpiration *time.Time `json:"cooldown_expiration,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	Description        string     `json:"description"`
+	Type               string     `json:"type"`
 }
 
 type MapContentSchema struct {
