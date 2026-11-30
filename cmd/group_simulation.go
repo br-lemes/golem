@@ -184,7 +184,7 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 				side = player
 			}
 			if strings.Contains(log, "Critical strike") {
-				key := groupDiagnosticTurn(log)
+				key := groupDiagnosticActionKey(log)
 				if key != lastCritical {
 					side["critical_hits"] = intValue(side["critical_hits"]) + 1
 					lastCritical = key
@@ -374,12 +374,18 @@ func intValue(value interface{}) int {
 	return result
 }
 
-func groupDiagnosticTurn(log string) string {
+// groupDiagnosticActionKey identifies one combat action in the log. An action
+// may produce multiple hit lines (one per element), but the combat engine makes
+// one critical decision for the whole action.
+func groupDiagnosticActionKey(log string) string {
 	parts := strings.SplitN(log, ": ", 2)
 	if len(parts) != 2 {
 		return log
 	}
-	return parts[0] + ":" + strings.SplitN(parts[1], " used ", 2)[0]
+	if strings.Contains(log, ": Character_") && strings.Contains(log, " used ") {
+		return fmt.Sprintf("%s:Character_%d", parts[0], groupDiagnosticCharacter(log)+1)
+	}
+	return parts[0] + ":monster"
 }
 
 func groupDiagnosticNumber(log, marker string) int {

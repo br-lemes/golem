@@ -134,6 +134,36 @@ func TestGroupActionSequenceDeduplicatesElementalHits(t *testing.T) {
 	}
 }
 
+func TestGroupDiagnosticActionKeyDistinguishesActors(t *testing.T) {
+	player := "Turn 1: Character_1 used fire attack and dealt 20 damage (Critical strike)."
+	playerHit := "Turn 1: Character_1 used water attack and dealt 20 damage (Critical strike)."
+	monster := "Turn 2: King Slime used fire attack against Character_1 and dealt 14 damage (Critical strike)."
+	if groupDiagnosticActionKey(player) != groupDiagnosticActionKey(playerHit) {
+		t.Fatal("elemental hits from one action should share a key")
+	}
+	if groupDiagnosticActionKey(player) == groupDiagnosticActionKey(monster) {
+		t.Fatal("different turns or actors should not share an action key")
+	}
+}
+
+func TestGroupCriticalSequenceDeduplicatesOnlyActionHits(t *testing.T) {
+	logs := []string{
+		"Turn 1: Character_1 used fire attack and dealt 20 damage (Critical strike).",
+		"Turn 1: Character_1 used water attack and dealt 20 damage (Critical strike).",
+		"Turn 2: King Slime used fire attack against Character_1 and dealt 14 damage (Critical strike).",
+	}
+	sequence := groupCriticalSequence(logs)
+	if len(sequence) != 2 {
+		t.Fatalf("critical sequence length = %d, want 2", len(sequence))
+	}
+	if sequence[0].Actor != 0 || !sequence[0].Critical {
+		t.Fatalf("player decision = %+v, want Character_1 critical", sequence[0])
+	}
+	if sequence[1].Actor != -1 || !sequence[1].Critical {
+		t.Fatalf("monster decision = %+v, want monster critical", sequence[1])
+	}
+}
+
 func TestGroupSimulationDiagnosticsByCharacter(t *testing.T) {
 	result := schemas.CombatResultSchema{
 		Logs: []string{

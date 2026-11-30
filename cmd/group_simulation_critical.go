@@ -245,10 +245,14 @@ func groupCriticalSequence(logs []string) []group.CriticalDecision {
 			continue
 		}
 		parts := strings.SplitN(log, ": ", 2)
-		if len(parts) != 2 || parts[0] == previous {
+		if len(parts) != 2 {
 			continue
 		}
-		previous = parts[0]
+		key := groupDiagnosticActionKey(log)
+		if key == previous {
+			continue
+		}
+		previous = key
 		actor := -1
 		for index := 1; index <= 3; index++ {
 			if strings.Contains(log, fmt.Sprintf("Character_%d used", index)) {
