@@ -128,7 +128,7 @@ func bonusIndex(code string) (int, bool) {
 func equipmentBonuses(pools []bonusPool) bonus {
 	result := bonus{}
 	for _, pool := range pools {
-		for stat := 0; stat < bonusStats; stat++ {
+		for stat := range bonusStats {
 			result[stat] += pool.topSum(stat, pool.rule.count)
 		}
 	}
@@ -206,7 +206,7 @@ func chooseItems(pool bonusPool, weights [bonusStats]float64) []int {
 
 func weightedScore(item bonus, weights [bonusStats]float64) float64 {
 	total := 0.0
-	for stat := 0; stat < bonusStats; stat++ {
+	for stat := range bonusStats {
 		total += float64(item[stat]) * weights[stat]
 	}
 	return total
@@ -214,7 +214,7 @@ func weightedScore(item bonus, weights [bonusStats]float64) float64 {
 
 func refineSelection(attack bonus, pools []bonusPool, monster schemas.MonsterSchema, selection [][]int) int {
 	best := selectionDamage(attack, pools, monster, selection)
-	for pass := 0; pass < 2; pass++ {
+	for range 2 {
 		improved := false
 		for poolIndex, pool := range pools {
 			for slot := 0; slot < len(selection[poolIndex]); slot++ {
@@ -259,7 +259,7 @@ func selectionBonus(pools []bonusPool, selection [][]int) bonus {
 	gear := bonus{}
 	for poolIndex, pool := range pools {
 		for _, itemIndex := range selection[poolIndex] {
-			for stat := 0; stat < bonusStats; stat++ {
+			for stat := range bonusStats {
 				gear[stat] += pool.items[itemIndex].bonus[stat]
 			}
 		}

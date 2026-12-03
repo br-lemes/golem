@@ -82,7 +82,7 @@ var groupSimulationCriticalCmd = &cobra.Command{
 		apiActors := groupDamageActors(remote.Results[0].Logs)
 		localActors := groupDamageActors(localResults[0].Logs)
 		limit := min(len(localDamage), len(apiDamage))
-		for index := 0; index < limit; index++ {
+		for index := range limit {
 			if apiActors[index] != localActors[index] {
 				comparison.Differences = append(comparison.Differences, fmt.Sprintf("damage_actor_at_hit_%d_api_%s_local_%s", index+1, apiActors[index], localActors[index]))
 				break

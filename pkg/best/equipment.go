@@ -62,8 +62,8 @@ func findEquipment(d deps, character schemas.CharacterSchema, options EquipmentO
 	// Effects are compared lexicographically: a later effect can only decide
 	// when all preceding effects are tied.
 	weight := 1
-	for i := len(priorities) - 1; i >= 0; i-- {
-		weights[priorities[i]] = weight
+	for _, priority := range slices.Backward(priorities) {
+		weights[priority] = weight
 		weight *= 10000
 	}
 	ctx := &bestCtx{

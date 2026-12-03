@@ -486,7 +486,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 			}
 		}
 	}
-	for pass := 0; pass < 2; pass++ {
+	for range 2 {
 		for _, slot := range simulationBestSlots {
 			if slot == "ring1" || slot == "ring2" || strings.HasPrefix(slot, "artifact") {
 				continue
@@ -694,7 +694,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 		}
 	}
 	current = copyStringMap(bestLoadout)
-	for pass := 0; pass < 2; pass++ {
+	for range 2 {
 		for _, slot := range simulationBestSlots {
 			if slot == "ring1" || slot == "ring2" || strings.HasPrefix(slot, "artifact") {
 				continue
