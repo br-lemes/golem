@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/br-lemes/golem/pkg/api"
 	"github.com/br-lemes/golem/pkg/best"
+	"github.com/br-lemes/golem/pkg/cache"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/console"
@@ -16,6 +18,9 @@ import (
 )
 
 type fightFlags struct {
+	Quantity        int      `flag:"quantity" shorthand:"q" desc:"Number of fights (0 for infinite)"`
+	Level           int      `flag:"level" shorthand:"l" desc:"Stop when the combat level reaches this level (0 for infinite)"`
+	Stock           []string `flag:"stock" desc:"Stop when the selected stock objectives are reached; use without a value for all related drops"`
 	Food            string   `flag:"food" desc:"auto-stock food from bank"`
 	FoodOnly        string   `flag:"food-only" desc:"use only this food code"`
 	FoodReserve     int      `flag:"food-reserve" default:"70" desc:"percentage of the planned inventory space for food"`
@@ -91,6 +96,25 @@ Arguments:
 		}
 
 		monster, _ := catalog.Monsters.Get(code)
+		stockCodes, err := fightStockCodes(monster, flags.Stock)
+		if err != nil {
+			return err
+		}
+		if flags.Quantity < 0 {
+			return fmt.Errorf("quantity must not be negative")
+		}
+		if flags.Level < 0 {
+			return fmt.Errorf("level must not be negative")
+		}
+		if flags.Level > 0 {
+			if flags.Level <= character.Level {
+				return fmt.Errorf("level must be greater than current level %d", character.Level)
+			}
+			maxMonsterLevel := min(monster.Level+11, 50)
+			if flags.Level > maxMonsterLevel {
+				return fmt.Errorf("level %d cannot be reached while fighting %s; this monster grants XP up to level %d", flags.Level, code, maxMonsterLevel)
+			}
+		}
 		fightOptions := best.FightOptions{
 			Without: itemFlags.Without,
 			Use:     itemFlags.Use,
@@ -149,7 +173,19 @@ Arguments:
 		if err != nil {
 			return err
 		}
-		for {
+		for fights := 0; flags.Quantity == 0 || fights < flags.Quantity; fights++ {
+			if flags.Level > 0 && character.Level >= flags.Level {
+				break
+			}
+			if len(stockCodes) > 0 {
+				complete, err := fightStockComplete(stockCodes)
+				if err != nil {
+					return err
+				}
+				if complete {
+					break
+				}
+			}
 			err = prepare(character, *monster, options, movement)
 			if err != nil {
 				return err
@@ -165,6 +201,7 @@ Arguments:
 				return nil
 			}
 		}
+		return nil
 	},
 }
 
@@ -426,12 +463,99 @@ func taskCompleted(character schemas.CharacterSchema, code string) bool {
 	return false
 }
 
+func fightStockCodes(monster *schemas.MonsterSchema, requested []string) ([]string, error) {
+	drops := make([]string, 0, len(monster.Drops))
+	for _, drop := range monster.Drops {
+		drops = append(drops, drop.Code)
+	}
+	configured := cache.ListStocks()
+	all := len(requested) == 1 && requested[0] == "all"
+	if all {
+		requested = nil
+		for _, item := range configured {
+			if item.Enabled && item.Mode != "" && slices.Contains(drops, item.Code) {
+				requested = append(requested, item.Code)
+			}
+		}
+		if len(requested) == 0 {
+			return nil, fmt.Errorf("no stock is configured for monster %s", monster.Code)
+		}
+	}
+	result := make([]string, 0, len(requested))
+	for _, code := range requested {
+		if code == "all" || !slices.Contains(drops, code) {
+			return nil, fmt.Errorf("item %s is not a drop from monster %s", code, monster.Code)
+		}
+		found := false
+		for _, item := range configured {
+			if item.Code == code && item.Enabled && item.Mode != "" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("stock is not configured for %s", code)
+		}
+		result = append(result, code)
+	}
+	return result, nil
+}
+
+func fightStockComplete(codes []string) (bool, error) {
+	overview, err := stock.Overview(cache.ListStocks(), codes, false)
+	if err != nil {
+		return false, err
+	}
+	for _, code := range codes {
+		if overview[code].Needed > 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func fightStockCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	return completion.UniqueList(func() []string {
+		return fightDropCodes(args)
+	})(cmd, args, toComplete)
+}
+
+func fightDropCodes(args []string) []string {
+	codes := map[string]bool{}
+	if len(args) > 1 {
+		monster, found := catalog.Monsters.Get(args[1])
+		if found {
+			for _, drop := range monster.Drops {
+				codes[drop.Code] = true
+			}
+		}
+	}
+	if len(codes) == 0 {
+		for _, monster := range catalog.Monsters.All() {
+			for _, drop := range monster.Drops {
+				codes[drop.Code] = true
+			}
+		}
+	}
+	result := make([]string, 0, len(codes))
+	for code := range codes {
+		result = append(result, code)
+	}
+	slices.Sort(result)
+	return result
+}
+
 func registerFightFlags(cmd *cobra.Command) {
 	err := utils.RegisterFlags[fightFlags](cmd)
 	if err != nil {
 		panic(err)
 	}
 	cmd.Flags().Lookup("food").NoOptDefVal = "auto"
+	cmd.Flags().Lookup("stock").NoOptDefVal = "all"
+	err = cmd.RegisterFlagCompletionFunc("stock", fightStockCompletion)
+	if err != nil {
+		panic(err)
+	}
 
 	simpleCompletions := []struct {
 		flag   string
