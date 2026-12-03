@@ -230,7 +230,7 @@ func fieldText(item reflect.Value, fieldName string) string {
 	typeOfItem := item.Type()
 	for index := 0; index < item.NumField(); index++ {
 		field := typeOfItem.Field(index)
-		jsonName := strings.Split(field.Tag.Get("json"), ",")[0]
+		jsonName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if jsonName == fieldName {
 			return fmt.Sprint(item.Field(index).Interface())
 		}
