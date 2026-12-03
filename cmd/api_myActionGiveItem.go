@@ -37,11 +37,9 @@ Arguments:
 		code, _ := cmd.Flags().GetString("code")
 		quantity, _ := cmd.Flags().GetInt("quantity")
 
-		params := map[string]interface{}{
+		params := map[string]any{
 			"character": character,
-			"items": []map[string]interface{}{
-				{"code": code, "quantity": quantity},
-			},
+			"items":     []map[string]any{{"code": code, "quantity": quantity}},
 		}
 
 		resp, err := api.Post(path, params)

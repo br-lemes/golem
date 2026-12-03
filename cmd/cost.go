@@ -86,7 +86,7 @@ Arguments:
 			if quantity == 0 {
 				quantity = available / cost
 			}
-			return console.Auto(map[string]interface{}{
+			return console.Auto(map[string]any{
 				"item":               item.Code,
 				"npc":                npcItem.Npc,
 				"currency":           npcItem.Currency,
@@ -154,7 +154,7 @@ Arguments:
 		xpPerCraft := CalculateArtifactsXP(*item.Craft.Level, skillLevel, skill, character.Wisdom, *item.Craft.Items)
 		totalXpGained := actions * xpPerCraft
 
-		output := map[string]interface{}{
+		output := map[string]any{
 			"bottleneck":    bottleneckIngredient,
 			"character":     character.Name,
 			"ingredients":   ingredientsMap,

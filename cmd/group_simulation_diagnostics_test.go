@@ -9,7 +9,7 @@ import (
 
 func TestGroupSimulationReportKeepsDiagnosticsWithoutLogs(t *testing.T) {
 	result := schemas.CombatResultSchema{
-		CharacterResults: []map[string]interface{}{{"final_hp": float64(100)}},
+		CharacterResults: []map[string]any{{"final_hp": float64(100)}},
 		Logs: []string{
 			"Turn 1: Character_1 used earth attack and dealt 20 damage (Critical strike).",
 			"Turn 2: Greed empowers Character_1 (+10% damage, total +10%).",
@@ -26,10 +26,10 @@ func TestGroupSimulationReportKeepsDiagnosticsWithoutLogs(t *testing.T) {
 	if len(withoutLogs.Results[0].Logs) != 0 {
 		t.Fatalf("logs without --logs = %d, want 0", len(withoutLogs.Results[0].Logs))
 	}
-	if intValue(withLogs.Diagnostics["player"].(map[string]interface{})["greed_activations"]) != 1 {
+	if intValue(withLogs.Diagnostics["player"].(map[string]any)["greed_activations"]) != 1 {
 		t.Fatal("diagnostics with logs missed Greed activation")
 	}
-	if intValue(withoutLogs.Diagnostics["player"].(map[string]interface{})["greed_activations"]) != 1 {
+	if intValue(withoutLogs.Diagnostics["player"].(map[string]any)["greed_activations"]) != 1 {
 		t.Fatal("diagnostics without logs missed Greed activation")
 	}
 }
@@ -63,7 +63,7 @@ func TestGroupSimulationDiagnosticsCalculatesGroupXP(t *testing.T) {
 	if diagnostics["xp"] != 177 {
 		t.Fatalf("group XP = %v, want 177", diagnostics["xp"])
 	}
-	characters := diagnostics["characters"].(map[string]map[string]interface{})
+	characters := diagnostics["characters"].(map[string]map[string]any)
 	if characters["Character_2"]["xp"] != 63 {
 		t.Fatalf("character XP = %v, want 63", characters["Character_2"]["xp"])
 	}
@@ -84,7 +84,7 @@ func TestGroupSimulationDiagnosticsRecognizesGroupEffects(t *testing.T) {
 		},
 	}
 	diagnostics := groupSimulationDiagnostics([]schemas.CombatResultSchema{result}, nil, schemas.MonsterSchema{})
-	player := diagnostics["player"].(map[string]interface{})
+	player := diagnostics["player"].(map[string]any)
 	if intValue(player["healing_potions"]) != 1 {
 		t.Fatal("health potion was not diagnosed")
 	}
@@ -103,7 +103,7 @@ func TestGroupSimulationDiagnosticsRecognizesGroupEffects(t *testing.T) {
 	if intValue(player["antidotes"]) != 1 {
 		t.Fatal("antipoison was not diagnosed")
 	}
-	monster := diagnostics["monster"].(map[string]interface{})
+	monster := diagnostics["monster"].(map[string]any)
 	if intValue(monster["berserker_activations"]) != 1 {
 		t.Fatal("Berserker Rage was not diagnosed")
 	}
@@ -176,11 +176,11 @@ func TestGroupSimulationDiagnosticsByCharacter(t *testing.T) {
 		},
 	}
 	diagnostics := groupSimulationDiagnostics([]schemas.CombatResultSchema{result}, nil, schemas.MonsterSchema{})
-	characters := diagnostics["characters"].(map[string]map[string]interface{})
+	characters := diagnostics["characters"].(map[string]map[string]any)
 	if intValue(characters["Character_2"]["critical_hits"]) != 1 {
 		t.Fatal("critical hit was assigned to the wrong character")
 	}
-	monster := diagnostics["monster"].(map[string]interface{})
+	monster := diagnostics["monster"].(map[string]any)
 	if intValue(monster["critical_hits"]) != 1 {
 		t.Fatal("monster critical hit was assigned to the wrong side")
 	}
@@ -205,13 +205,13 @@ func TestGroupSimulationDiagnosticsByCharacter(t *testing.T) {
 }
 
 func TestGroupDiagnosticDifferencesDetectsMissingMetrics(t *testing.T) {
-	api := map[string]interface{}{
-		"characters": map[string]map[string]interface{}{
+	api := map[string]any{
+		"characters": map[string]map[string]any{
 			"Character_1": {"critical_hits": 2},
 		},
 	}
-	local := map[string]interface{}{
-		"characters": map[string]map[string]interface{}{
+	local := map[string]any{
+		"characters": map[string]map[string]any{
 			"Character_1": {"critical_hits": 1, "damage_dealt": 10},
 		},
 	}

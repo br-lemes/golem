@@ -22,9 +22,9 @@ type SimulationStats struct {
 }
 
 type SimulationDifference struct {
-	Metric string      `json:"metric"`
-	API    interface{} `json:"api"`
-	Local  interface{} `json:"local"`
+	Metric string `json:"metric"`
+	API    any    `json:"api"`
+	Local  any    `json:"local"`
 }
 
 func CompareSimulations(request schemas.CombatSimulationRequestSchema, monster schemas.MonsterSchema, options SimulationOptions, includeLogs bool) (SimulationComparison, error) {

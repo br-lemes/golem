@@ -22,7 +22,7 @@ type groupSimulationFlags struct {
 
 type groupSimulationOutput struct {
 	Results     []schemas.CombatResultSchema `json:"results"`
-	Diagnostics map[string]interface{}       `json:"diagnostics"`
+	Diagnostics map[string]any               `json:"diagnostics"`
 	Losses      int                          `json:"losses"`
 	Winrate     float32                      `json:"winrate"`
 	Wins        int                          `json:"wins"`
@@ -76,9 +76,9 @@ func groupSimulationAverageHaste(fighters []group.Fighter) int {
 }
 
 func groupSimulationResult(result group.Result, logs bool) schemas.CombatResultSchema {
-	characters := make([]map[string]interface{}, len(result.FinalHP))
+	characters := make([]map[string]any, len(result.FinalHP))
 	for i, hp := range result.FinalHP {
-		characters[i] = map[string]interface{}{
+		characters[i] = map[string]any{
 			"final_hp":               hp,
 			"utility1_slot_quantity": 0.0,
 			"utility2_slot_quantity": 0.0,
@@ -134,7 +134,7 @@ func groupSimulationReport(results []schemas.CombatResultSchema, includeLogs boo
 	return output
 }
 
-func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters []group.Fighter, monsterSchema schemas.MonsterSchema) map[string]interface{} {
+func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters []group.Fighter, monsterSchema schemas.MonsterSchema) map[string]any {
 	var turns, hp float32
 	for _, result := range results {
 		turns += float32(result.Turns)
@@ -149,13 +149,13 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 		turns /= float32(len(results))
 		hp /= float32(len(results))
 	}
-	player := map[string]interface{}{}
-	monster := map[string]interface{}{}
-	characters := map[string]map[string]interface{}{}
+	player := map[string]any{}
+	monster := map[string]any{}
+	characters := map[string]map[string]any{}
 	groupLevel := 0
 	for index, fighter := range fighters {
 		groupLevel += fighter.Level
-		characters[fmt.Sprintf("Character_%d", index+1)] = map[string]interface{}{}
+		characters[fmt.Sprintf("Character_%d", index+1)] = map[string]any{}
 	}
 	if len(fighters) > 0 {
 		groupLevel /= len(fighters)
@@ -314,7 +314,7 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 	if cooldown < 5 {
 		cooldown = 5
 	}
-	return map[string]interface{}{
+	return map[string]any{
 		"average_turns":          turns,
 		"average_final_hp":       hp,
 		"average_fight_cooldown": float32(math.Round(cooldown)),
@@ -354,22 +354,22 @@ func groupDiagnosticCharacter(log string) int {
 	return parsed - 1
 }
 
-func incrementCharacter(characters map[string]map[string]interface{}, index int, key string) {
+func incrementCharacter(characters map[string]map[string]any, index int, key string) {
 	incrementCharacterBy(characters, index, key, 1)
 }
 
-func incrementCharacterBy(characters map[string]map[string]interface{}, index int, key string, amount int) {
+func incrementCharacterBy(characters map[string]map[string]any, index int, key string, amount int) {
 	if index < 0 {
 		return
 	}
 	name := fmt.Sprintf("Character_%d", index+1)
 	if characters[name] == nil {
-		characters[name] = map[string]interface{}{}
+		characters[name] = map[string]any{}
 	}
 	characters[name][key] = intValue(characters[name][key]) + amount
 }
 
-func intValue(value interface{}) int {
+func intValue(value any) int {
 	result, _ := value.(int)
 	return result
 }

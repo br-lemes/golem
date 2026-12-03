@@ -133,9 +133,9 @@ func groupGuardSequence(logs []string) []group.GuardDecision {
 	return decisions
 }
 
-func groupDiagnosticDifferences(api, local map[string]interface{}) []string {
-	apiCharacters, _ := api["characters"].(map[string]map[string]interface{})
-	localCharacters, _ := local["characters"].(map[string]map[string]interface{})
+func groupDiagnosticDifferences(api, local map[string]any) []string {
+	apiCharacters, _ := api["characters"].(map[string]map[string]any)
+	localCharacters, _ := local["characters"].(map[string]map[string]any)
 	differences := []string{}
 	for name, apiValues := range apiCharacters {
 		localValues := localCharacters[name]

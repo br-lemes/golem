@@ -227,7 +227,7 @@ func SimulateMany(player Fighter, monster schemas.MonsterSchema, options Simulat
 			Result: result,
 			Turns:  r.Turns,
 			Logs:   r.Logs,
-			CharacterResults: []map[string]interface{}{{
+			CharacterResults: []map[string]any{{
 				"final_hp":               r.HPRemaining,
 				"utility1_slot_quantity": 0,
 				"utility2_slot_quantity": 0,

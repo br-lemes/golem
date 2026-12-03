@@ -42,12 +42,12 @@ func TestSimulationAveragesAndWinCount(t *testing.T) {
 		{
 			Result:           "win",
 			Turns:            2,
-			CharacterResults: []map[string]interface{}{{"final_hp": 80}},
+			CharacterResults: []map[string]any{{"final_hp": 80}},
 		},
 		{
 			Result:           "loss",
 			Turns:            4,
-			CharacterResults: []map[string]interface{}{{"final_hp": float64(0)}},
+			CharacterResults: []map[string]any{{"final_hp": float64(0)}},
 		},
 	}
 	turns, hp := SimulationAverages(results)
@@ -65,7 +65,7 @@ func TestSimulationAveragesReturnsZerosForEmptyResults(t *testing.T) {
 
 func TestFinalHPIgnoresUnsupportedTypes(t *testing.T) {
 	result := schemas.CombatResultSchema{
-		CharacterResults: []map[string]interface{}{{"final_hp": "80"}},
+		CharacterResults: []map[string]any{{"final_hp": "80"}},
 	}
 	got := finalHP(result)
 	if got != 0 {

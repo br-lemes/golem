@@ -14,7 +14,7 @@ func TestCompareSimulationsBuildsComparisonWithLogsAndDifferences(t *testing.T) 
 				Result:           "win",
 				Turns:            1,
 				Logs:             []string{"remote log"},
-				CharacterResults: []map[string]interface{}{{"final_hp": 120}},
+				CharacterResults: []map[string]any{{"final_hp": 120}},
 			}
 			return schemas.CombatSimulationDataSchema{
 				Results: []schemas.CombatResultSchema{result},
