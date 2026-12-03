@@ -18,17 +18,41 @@ import (
 )
 
 type Evaluation struct {
-	Needed   bool     `json:"needed"`
-	Monsters []string `json:"monsters,omitempty"`
-	Effects  []string `json:"effects,omitempty"`
+	Needed      bool                       `json:"needed"`
+	Transitions []string                   `json:"transitions,omitempty"`
+	Monsters    map[string]string          `json:"monsters,omitempty"`
+	Effects     []string                   `json:"effects,omitempty"`
+	Cycles      map[string]CycleComparison `json:"cycle_seconds,omitempty"`
+	Average     *CycleAverage              `json:"cycle_average,omitempty"`
 }
 
-func Evaluate(codes []string, details bool) (map[string]Evaluation, error) {
+type CycleComparison struct {
+	WithoutItem float32  `json:"without_item"`
+	WithItem    float32  `json:"with_item"`
+	Delta       float32  `json:"delta"`
+	Percent     *float32 `json:"percent"`
+}
+
+type CycleAverage struct {
+	WithoutItem        float32  `json:"without_item"`
+	WithItem           float32  `json:"with_item"`
+	Delta              float32  `json:"delta"`
+	Percent            *float32 `json:"percent"`
+	ComparableMonsters int      `json:"comparable_monsters"`
+}
+
+type combatResult struct {
+	Winrate        float32           `json:"winrate"`
+	CycleSeconds   float32           `json:"cycle_seconds"`
+	FinalEquipment map[string]string `json:"final_equipment"`
+}
+
+func Evaluate(codes []string, details, cycles, average bool) (map[string]Evaluation, error) {
 	// +gocover:ignore:block public dependency wrapper
-	return evaluate(defaultDeps, codes, details)
+	return evaluate(defaultDeps, codes, details, cycles, average)
 }
 
-func evaluate(d deps, codes []string, details bool) (map[string]Evaluation, error) {
+func evaluate(d deps, codes []string, details, cycles, average bool) (map[string]Evaluation, error) {
 	cache.BeginFightSimulationBatch()
 	defer cache.FlushFightSimulationBatch()
 	best.ResetSimulationCache()
@@ -86,7 +110,7 @@ func evaluate(d deps, codes []string, details bool) (map[string]Evaluation, erro
 		if !ok || !isEquipment(*item) || !best.CanEquip(simulationCharacter, *item) {
 			continue
 		}
-		result[code] = Evaluation{}
+		result[code] = Evaluation{Monsters: map[string]string{}}
 	}
 
 	monsters := catalog.Monsters.Filter(func(m *schemas.MonsterSchema) bool { return m.Type != "boss" && m.Type != "raid_boss" })
@@ -114,15 +138,24 @@ func evaluate(d deps, codes []string, details bool) (map[string]Evaluation, erro
 			return nil, err
 		}
 	}
+	for _, code := range codes {
+		without := cloneCounts(combatAvailable)
+		delete(without, code)
+		withoutCombat, err := cachedMarkCombat(d, simulationCharacter, monsters, without, "without "+code)
+		if err != nil {
+			return nil, err
+		}
+		mergeTransitions(result, code, normalCombat, withoutCombat, details, cycles, average)
+	}
 	return result, nil
 }
 
-func cachedMarkCombat(d deps, character schemas.CharacterSchema, monsters []*schemas.MonsterSchema, available map[string]int, scenario string) (map[string]map[string]string, error) {
+func cachedMarkCombat(d deps, character schemas.CharacterSchema, monsters []*schemas.MonsterSchema, available map[string]int, scenario string) (map[string]combatResult, error) {
 	key := combatCacheKey(character.Level, monsters, available)
 	console.Debugf("usage: combat cache scenario=%s key=%s available=%s\n", scenario, key, canonicalAvailable(available))
 	stored, ok := cache.GetUsageCombat(cache.UsageCombatType, key)
 	if ok {
-		var loadouts map[string]map[string]string
+		var loadouts map[string]combatResult
 		err := json.Unmarshal([]byte(stored.Results), &loadouts)
 		if err == nil {
 			return loadouts, nil
@@ -187,36 +220,149 @@ func equipmentQuantityLimit(code string, item schemas.ItemSchema) int {
 	return 5
 }
 
-func markCombat(d deps, character schemas.CharacterSchema, monsters []*schemas.MonsterSchema, available map[string]int, scenario string) (map[string]map[string]string, error) {
-	loadouts := map[string]map[string]string{}
+func markCombat(d deps, character schemas.CharacterSchema, monsters []*schemas.MonsterSchema, available map[string]int, scenario string) (map[string]combatResult, error) {
+	loadouts := map[string]combatResult{}
 	for _, monster := range monsters {
 		console.Debugf("usage: checking %s against monster %s\n", scenario, monster.Code)
 		fight, err := d.findFight(character, *monster, available, best.FightOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("check monster %s (%s): %w", monster.Code, scenario, err)
 		}
-		if fight.Winrate < 100 {
-			continue
+		loadouts[monster.Code] = combatResult{
+			Winrate:        fight.Winrate,
+			CycleSeconds:   fight.CycleCost,
+			FinalEquipment: fight.FinalEquipment,
 		}
-		loadouts[monster.Code] = fight.FinalEquipment
 	}
 	return loadouts, nil
 }
 
-func mergeCombatUsage(result map[string]Evaluation, loadouts map[string]map[string]string, details bool) {
-	for monster, loadout := range loadouts {
+func mergeCombatUsage(result map[string]Evaluation, loadouts map[string]combatResult, details bool) {
+	for monster, combat := range loadouts {
+		if combat.Winrate < 100 {
+			continue
+		}
+		loadout := combat.FinalEquipment
 		for code := range result {
 			if !loadoutContains(loadout, code) {
 				continue
 			}
 			current := result[code]
 			current.Needed = true
-			if details && !contains(current.Monsters, monster) {
-				current.Monsters = append(current.Monsters, monster)
+			if details {
+				if current.Monsters == nil {
+					current.Monsters = map[string]string{}
+				}
+				current.Monsters[monster] = combatState(combat)
 			}
 			result[code] = current
 		}
 	}
+}
+
+func combatState(combat combatResult) string {
+	if combat.Winrate < 100 {
+		return "defeat"
+	}
+	if combat.FinalEquipment["utility1"] != "" || combat.FinalEquipment["utility2"] != "" {
+		return "utility"
+	}
+	return "victory"
+}
+
+func mergeTransitions(result map[string]Evaluation, code string, withItem, withoutItem map[string]combatResult, details, cycles, average bool) {
+	evaluation, ok := result[code]
+	if !ok {
+		return
+	}
+	var withoutTotal, withTotal float32
+	count := 0
+	transitions := map[string]bool{}
+	for monster, after := range withItem {
+		before := withoutItem[monster]
+		beforeState, afterState := combatState(before), combatState(after)
+		if beforeState != afterState && (beforeState != "defeat" || afterState != "defeat") {
+			transitions[beforeState+" → "+afterState] = true
+		}
+		if details {
+			if beforeState == "defeat" && afterState == "defeat" {
+				continue
+			}
+			if evaluation.Monsters == nil {
+				evaluation.Monsters = map[string]string{}
+			}
+			if beforeState == afterState {
+				evaluation.Monsters[monster] = afterState
+			} else {
+				evaluation.Monsters[monster] = beforeState + " → " + afterState
+			}
+		}
+		if cycles {
+			if evaluation.Cycles == nil {
+				evaluation.Cycles = map[string]CycleComparison{}
+			}
+			evaluation.Cycles[monster] = cycleComparison(before, after)
+		}
+		if average && comparableCombat(before, after) {
+			withoutTotal += before.CycleSeconds
+			withTotal += after.CycleSeconds
+			count++
+		}
+	}
+	if average && count > 0 {
+		withoutAverage := withoutTotal / float32(count)
+		withAverage := withTotal / float32(count)
+		withoutResult := successfulCombat(withoutAverage)
+		withResult := successfulCombat(withAverage)
+		comparison := cycleComparison(withoutResult, withResult)
+		evaluation.Average = &CycleAverage{
+			WithoutItem:        comparison.WithoutItem,
+			WithItem:           comparison.WithItem,
+			Delta:              comparison.Delta,
+			Percent:            comparison.Percent,
+			ComparableMonsters: count,
+		}
+	}
+	for transition := range transitions {
+		evaluation.Transitions = append(evaluation.Transitions, transition)
+	}
+	sort.Strings(evaluation.Transitions)
+	result[code] = evaluation
+}
+
+func comparableCombat(withoutItem, withItem combatResult) bool {
+	withoutState := combatState(withoutItem)
+	withState := combatState(withItem)
+	if withoutState != withState {
+		return false
+	}
+	return withoutState == "victory" || withoutState == "utility"
+}
+
+func successfulCombat(cycleSeconds float32) combatResult {
+	return combatResult{Winrate: 100, CycleSeconds: cycleSeconds}
+}
+
+func cycleComparison(withoutItem, withItem combatResult) CycleComparison {
+	withoutSeconds := cycleSeconds(withoutItem)
+	withSeconds := cycleSeconds(withItem)
+	comparison := CycleComparison{
+		WithoutItem: withoutSeconds,
+		WithItem:    withSeconds,
+		Delta:       withSeconds - withoutSeconds,
+	}
+	if withoutSeconds > 0 {
+		percent := comparison.Delta / withoutSeconds * 100
+		comparison.Percent = &percent
+	}
+	return comparison
+}
+
+func cycleSeconds(combat combatResult) float32 {
+	if combat.Winrate < 100 {
+		return 0
+	}
+	return combat.CycleSeconds
 }
 
 func markCrafting(d deps, character schemas.CharacterSchema, available map[string]int, result map[string]Evaluation, details bool) error {

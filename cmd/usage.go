@@ -9,6 +9,8 @@ import (
 )
 
 type usageFlags struct {
+	Average bool `flag:"average" desc:"include average cycle seconds"`
+	Cycles  bool `flag:"cycles" desc:"include cycle seconds"`
 	Details bool `flag:"details" desc:"include monsters and effects"`
 }
 
@@ -32,11 +34,11 @@ Arguments:
 }
 
 func usageRun(codes []string, flags usageFlags) error {
-	result, err := usage.Evaluate(codes, flags.Details)
+	result, err := usage.Evaluate(codes, flags.Details, flags.Cycles, flags.Average)
 	if err != nil {
 		return err
 	}
-	if !flags.Details {
+	if !flags.Details && !flags.Cycles && !flags.Average {
 		simple := make(map[string]bool, len(result))
 		for code, evaluation := range result {
 			simple[code] = evaluation.Needed

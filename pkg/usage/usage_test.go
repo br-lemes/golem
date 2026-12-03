@@ -14,7 +14,7 @@ import (
 
 func TestEvaluateRejectsUnknownOrNonEquipmentItems(t *testing.T) {
 	for _, code := range []string{"missing_item", "minor_health_potion"} {
-		_, err := evaluate(deps{}, []string{code}, false)
+		_, err := evaluate(deps{}, []string{code}, false, false, false)
 		if err == nil {
 			t.Errorf("evaluate(%q) unexpectedly succeeded", code)
 		}
@@ -28,14 +28,14 @@ func TestEvaluateRejectsAPIErrorsAndEmptyAccounts(t *testing.T) {
 			return nil, want
 		},
 	}
-	_, err := evaluate(d, nil, false)
+	_, err := evaluate(d, nil, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("character error = %v, want %v", err, want)
 	}
 	d.accountsCharacters = func(string) ([]schemas.CharacterSchema, error) {
 		return []schemas.CharacterSchema{}, nil
 	}
-	_, err = evaluate(d, nil, false)
+	_, err = evaluate(d, nil, false, false, false)
 	if err == nil || err.Error() != "account has no characters" {
 		t.Fatalf("empty account error = %v", err)
 	}
@@ -51,7 +51,7 @@ func TestEvaluatePropagatesBankError(t *testing.T) {
 			return nil, want
 		},
 	}
-	_, err := evaluate(d, nil, false)
+	_, err := evaluate(d, nil, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("evaluate bank error = %v, want %v", err, want)
 	}
@@ -68,7 +68,7 @@ func TestEvaluatePropagatesNormalCombatError(t *testing.T) {
 	d.findFight = func(schemas.CharacterSchema, schemas.MonsterSchema, map[string]int, best.FightOptions) (best.Result, error) {
 		return best.Result{}, want
 	}
-	_, err = evaluate(d, []string{"wooden_stick"}, false)
+	_, err = evaluate(d, []string{"wooden_stick"}, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("evaluate combat error = %v, want %v", err, want)
 	}
@@ -85,7 +85,7 @@ func TestEvaluatePropagatesNormalCraftingError(t *testing.T) {
 	d.findEquipment = func(schemas.CharacterSchema, best.EquipmentOptions) (map[string]best.BestResult, error) {
 		return nil, want
 	}
-	_, err = evaluate(d, []string{"wooden_stick"}, false)
+	_, err = evaluate(d, []string{"wooden_stick"}, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("evaluate crafting error = %v, want %v", err, want)
 	}
@@ -108,7 +108,7 @@ func TestEvaluatePropagatesShortageCombatError(t *testing.T) {
 			FinalEquipment: map[string]string{"weapon": "wooden_stick"},
 		}, nil
 	}
-	_, err = evaluate(d, []string{"wooden_stick"}, false)
+	_, err = evaluate(d, []string{"wooden_stick"}, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("evaluate shortage combat error = %v, want %v", err, want)
 	}
@@ -130,7 +130,7 @@ func TestEvaluatePropagatesShortageCraftingError(t *testing.T) {
 		}
 		return map[string]best.BestResult{}, nil
 	}
-	_, err = evaluate(d, []string{"wooden_stick"}, false)
+	_, err = evaluate(d, []string{"wooden_stick"}, false, false, false)
 	if !errors.Is(err, want) {
 		t.Fatalf("evaluate shortage crafting error = %v, want %v", err, want)
 	}
@@ -144,7 +144,7 @@ func TestEvaluateAcceptsDuplicateEquipmentCodesBeforeAccountLookup(t *testing.T)
 			return nil, errors.New("stop")
 		},
 	}
-	_, err := evaluate(d, []string{"wooden_stick", "wooden_stick"}, false)
+	_, err := evaluate(d, []string{"wooden_stick", "wooden_stick"}, false, false, false)
 	if !called || err == nil {
 		t.Fatalf("duplicate equipment handling failed: called=%v error=%v", called, err)
 	}
@@ -188,7 +188,7 @@ func TestMarkCombatAndMergeUsage(t *testing.T) {
 		},
 	}
 	loadouts, err := markCombat(d, schemas.CharacterSchema{}, monsters, nil, "normal")
-	if err != nil || len(loadouts) != 1 {
+	if err != nil || len(loadouts) != 2 {
 		t.Fatalf("loadouts/error = %v/%v", loadouts, err)
 	}
 	result := map[string]Evaluation{"wooden_stick": {}}
@@ -200,6 +200,51 @@ func TestMarkCombatAndMergeUsage(t *testing.T) {
 	mergeCombatUsage(result, loadouts, true)
 	if result["iron_sword"].Needed {
 		t.Fatal("non-selected equipment was marked as needed")
+	}
+}
+
+func TestMergeTransitionsSummarizesCombatAndCycles(t *testing.T) {
+	result := map[string]Evaluation{
+		"iron_sword": {Monsters: map[string]string{}},
+	}
+	withItem := map[string]combatResult{
+		"goblin": {Winrate: 100, CycleSeconds: 12},
+		"dragon": {Winrate: 100, CycleSeconds: 18},
+		"rat":    {Winrate: 50},
+	}
+	withoutItem := map[string]combatResult{
+		"goblin": {Winrate: 50},
+		"dragon": {Winrate: 100, CycleSeconds: 20},
+		"rat":    {Winrate: 50},
+	}
+	dragonEquipment := map[string]string{"utility1": "health_potion"}
+	withDragon := withItem["dragon"]
+	withDragon.FinalEquipment = dragonEquipment
+	withItem["dragon"] = withDragon
+	withoutDragon := withoutItem["dragon"]
+	withoutDragon.FinalEquipment = dragonEquipment
+	withoutItem["dragon"] = withoutDragon
+
+	mergeTransitions(result, "iron_sword", withItem, withoutItem, true, true, false)
+	dragonState := result["iron_sword"].Monsters["dragon"]
+	if dragonState != "utility" {
+		t.Fatalf("dragon state = %q, want utility", dragonState)
+	}
+	if result["iron_sword"].Monsters["goblin"] != "defeat → victory" {
+		t.Fatalf("goblin transition = %q", result["iron_sword"].Monsters["goblin"])
+	}
+	cycles := result["iron_sword"].Cycles["dragon"]
+	if cycles.WithoutItem != 20 || cycles.WithItem != 18 {
+		t.Fatalf("cycles = %+v", cycles)
+	}
+
+	mergeTransitions(result, "iron_sword", withItem, withoutItem, true, false, false)
+	goblinState := result["iron_sword"].Monsters["goblin"]
+	if goblinState != "defeat → victory" {
+		t.Fatalf("goblin transition = %q", goblinState)
+	}
+	if result["iron_sword"].Monsters["rat"] != "" {
+		t.Fatal("permanent defeat was included")
 	}
 }
 
@@ -295,7 +340,7 @@ func TestEvaluateRunsCombatAndCraftingScenarios(t *testing.T) {
 			return map[string]best.BestResult{"weapon": {Code: "wooden_stick"}}, nil
 		},
 	}
-	result, err := evaluate(d, []string{"wooden_stick"}, true)
+	result, err := evaluate(d, []string{"wooden_stick"}, true, false, false)
 	if err != nil {
 		t.Fatalf("evaluate returned error: %v", err)
 	}
@@ -308,7 +353,7 @@ func TestEvaluateRunsCombatAndCraftingScenarios(t *testing.T) {
 func TestEvaluateUsesAllOwnedEquipmentWithoutExplicitCodes(t *testing.T) {
 	item := schemas.SimpleItemSchema{Code: "wooden_stick", Quantity: 1}
 	d := evaluationTestDeps(10, []schemas.SimpleItemSchema{item})
-	result, err := evaluate(d, nil, false)
+	result, err := evaluate(d, nil, false, false, false)
 	if err != nil || result["wooden_stick"].Needed != true {
 		t.Fatalf("automatic evaluation = %+v, error=%v", result, err)
 	}
@@ -316,7 +361,7 @@ func TestEvaluateUsesAllOwnedEquipmentWithoutExplicitCodes(t *testing.T) {
 
 func TestEvaluateAddsExplicitUnownedEquipmentToCombatAvailability(t *testing.T) {
 	d := evaluationTestDeps(1, nil)
-	result, err := evaluate(d, []string{"wooden_stick"}, false)
+	result, err := evaluate(d, []string{"wooden_stick"}, false, false, false)
 	if err != nil {
 		t.Fatalf("explicit evaluation returned error: %v", err)
 	}
@@ -328,7 +373,7 @@ func TestEvaluateAddsExplicitUnownedEquipmentToCombatAvailability(t *testing.T) 
 
 func TestEvaluateSkipsEquipmentUnavailableAtCharacterLevel(t *testing.T) {
 	d := evaluationTestDeps(1, nil)
-	result, err := evaluate(d, []string{"iron_sword"}, false)
+	result, err := evaluate(d, []string{"iron_sword"}, false, false, false)
 	if err != nil {
 		t.Fatalf("level-filtered evaluation returned error: %v", err)
 	}
