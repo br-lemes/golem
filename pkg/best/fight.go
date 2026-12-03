@@ -449,7 +449,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 			options[slot] = append(options[slot], "")
 		}
 		for _, item := range nonDominated {
-			if !itemFitsSlot(item, slot) {
+			if !slices.Contains(catalog.EquipmentTypeToSlots[item.Type], slot) {
 				continue
 			}
 			options[slot] = append(options[slot], item.Code)
@@ -1345,15 +1345,6 @@ func characterSlots(c schemas.CharacterSchema) map[string]string {
 		"artifact2":  c.Artifact2Slot,
 		"artifact3":  c.Artifact3Slot,
 	}
-}
-
-func itemFitsSlot(item schemas.ItemSchema, slot string) bool {
-	for _, candidate := range catalog.EquipmentTypeToSlots[item.Type] {
-		if candidate == slot {
-			return true
-		}
-	}
-	return false
 }
 
 func CanEquip(c schemas.CharacterSchema, item schemas.ItemSchema) bool {

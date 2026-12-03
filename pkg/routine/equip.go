@@ -2,6 +2,7 @@ package routine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/br-lemes/golem/pkg/catalog"
@@ -225,14 +226,7 @@ func validateEquipments(equipments []schemas.EquipSchema, utilityChanges map[str
 			}
 			utilities[equipment.Code] = true
 		}
-		validSlot := false
-		for _, s := range slots {
-			if s == equipment.Slot {
-				validSlot = true
-				break
-			}
-		}
-		if !validSlot {
+		if !slices.Contains(slots, equipment.Slot) {
 			return fmt.Errorf("item %s cannot be equipped in slot %s", equipment.Code, equipment.Slot)
 		}
 		if equipment.Quantity != nil && *equipment.Quantity > 1 && !strings.HasPrefix(equipment.Slot, "utility") {

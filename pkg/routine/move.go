@@ -2,6 +2,7 @@ package routine
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/schemas"
@@ -186,7 +187,7 @@ func prepareTeleportPotion(d deps, character schemas.CharacterSchema, code strin
 	inventoryQuantity := inventoryItemQuantity(character, code)
 	required := max(0, 1-inventoryQuantity)
 	needed := required
-	if atBank && isReservedTravelPotion(code) {
+	if atBank && slices.Contains(reservedTravelPotionCodes, code) {
 		needed = max(needed, 2-inventoryQuantity)
 	}
 	if needed <= 0 {
@@ -214,15 +215,6 @@ func prepareTeleportPotion(d deps, character schemas.CharacterSchema, code strin
 		return character, fmt.Errorf("teleport potion is not available in inventory: %s", code)
 	}
 	return character, nil
-}
-
-func isReservedTravelPotion(code string) bool {
-	for _, reserved := range reservedTravelPotionCodes {
-		if code == reserved {
-			return true
-		}
-	}
-	return false
 }
 
 func canUseRequirements(conditions []schemas.ConditionSchema, allowGold bool) bool {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -383,7 +384,7 @@ func markCrafting(d deps, character schemas.CharacterSchema, available map[strin
 			if loadoutContains(loadout, code) {
 				current := result[code]
 				current.Needed = true
-				if details && !contains(current.Effects, priority) {
+				if details && !slices.Contains(current.Effects, priority) {
 					current.Effects = append(current.Effects, priority)
 				}
 				result[code] = current
@@ -477,15 +478,6 @@ func cloneCounts(source map[string]int) map[string]int {
 func loadoutContains(loadout map[string]string, code string) bool {
 	for _, selected := range loadout {
 		if selected == code {
-			return true
-		}
-	}
-	return false
-}
-
-func contains(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
 			return true
 		}
 	}

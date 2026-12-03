@@ -2,6 +2,7 @@ package usage
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -459,7 +460,7 @@ func TestEquipmentAndCombatItemFilters(t *testing.T) {
 		"iron_shield":         0,
 	}
 	codes := equipmentCodes(character, owned)
-	if len(codes) != 2 || !contains(codes, "wooden_stick") {
+	if len(codes) != 2 || !slices.Contains(codes, "wooden_stick") {
 		t.Fatalf("equipment codes = %v", codes)
 	}
 	combat := combatItems(character, owned)
@@ -484,7 +485,9 @@ func TestLoadoutAndCountHelpers(t *testing.T) {
 	if !loadoutContains(loadout, "iron_sword") || loadoutContains(loadout, "missing") {
 		t.Fatal("loadout containment is incorrect")
 	}
-	if !contains([]string{"a", "b"}, "b") || contains([]string{"a"}, "c") {
+	hasB := slices.Contains([]string{"a", "b"}, "b")
+	hasC := slices.Contains([]string{"a"}, "c")
+	if !hasB || hasC {
 		t.Fatal("slice containment is incorrect")
 	}
 	cloned := cloneCounts(map[string]int{"iron_sword": 2})

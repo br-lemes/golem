@@ -1,5 +1,7 @@
 package group
 
+import "slices"
+
 import "sort"
 
 func (combat Combat) ActorOrder() []int {
@@ -73,10 +75,8 @@ func (combat *Combat) SelectTarget() int {
 	if combat.targetIndex < len(combat.TargetDecisions) {
 		target := combat.TargetDecisions[combat.targetIndex]
 		combat.targetIndex++
-		for _, candidate := range living {
-			if candidate == target {
-				return target
-			}
+		if slices.Contains(living, target) {
+			return target
 		}
 	}
 	candidates := living
