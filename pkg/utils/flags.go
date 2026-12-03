@@ -58,7 +58,7 @@ func registerFlags[T any](flags *pflag.FlagSet) error {
 				flags.IntP(name, shorthand, defaultInt, description)
 			}
 		case reflect.Slice:
-			if field.Type != reflect.TypeOf([]string{}) {
+			if field.Type != reflect.TypeFor[[]string]() {
 				return fmt.Errorf("flag %q has unsupported type %s", name, field.Type)
 			}
 			values := []string(nil)
@@ -122,7 +122,7 @@ type flagField struct {
 }
 
 func flagFields[T any](target ...*T) (reflect.Value, []flagField, error) {
-	typeOf := reflect.TypeOf((*T)(nil)).Elem()
+	typeOf := reflect.TypeFor[T]()
 	if typeOf.Kind() != reflect.Struct {
 		return reflect.Value{}, nil, fmt.Errorf("flags type must be a struct")
 	}
