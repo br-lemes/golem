@@ -28,7 +28,7 @@ func TestCompareCriticalBuildsComparisonAndIncludesLogs(t *testing.T) {
 	}
 	request := schemas.CombatSimulationRequestSchema{
 		Characters: []schemas.FakeCharacterSchema{
-			{Level: 1, WeaponSlot: stringPointer("wooden_stick")},
+			{Level: 1, WeaponSlot: new("wooden_stick")},
 		},
 		Iterations: 2,
 	}

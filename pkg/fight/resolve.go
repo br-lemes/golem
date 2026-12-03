@@ -53,7 +53,7 @@ func resolveCharacter(d deps, options CharacterOptions) (schemas.FakeCharacterSc
 		}
 	default:
 		character.Level = options.Level
-		character.WeaponSlot = stringPointer("wooden_stick")
+		character.WeaponSlot = new("wooden_stick")
 	}
 	if err != nil {
 		return schemas.FakeCharacterSchema{}, err
@@ -79,27 +79,27 @@ func resolveCharacter(d deps, options CharacterOptions) (schemas.FakeCharacterSc
 func FakeCharacterFromCharacter(c schemas.CharacterSchema) schemas.FakeCharacterSchema {
 	result := schemas.FakeCharacterSchema{
 		Level:         c.Level,
-		WeaponSlot:    stringPointer(c.WeaponSlot),
-		RuneSlot:      stringPointer(c.RuneSlot),
-		ShieldSlot:    stringPointer(c.ShieldSlot),
-		HelmetSlot:    stringPointer(c.HelmetSlot),
-		BodyArmorSlot: stringPointer(c.BodyArmorSlot),
-		LegArmorSlot:  stringPointer(c.LegArmorSlot),
-		BootsSlot:     stringPointer(c.BootsSlot),
-		Ring1Slot:     stringPointer(c.Ring1Slot),
-		Ring2Slot:     stringPointer(c.Ring2Slot),
-		AmuletSlot:    stringPointer(c.AmuletSlot),
-		Artifact1Slot: stringPointer(c.Artifact1Slot),
-		Artifact2Slot: stringPointer(c.Artifact2Slot),
-		Artifact3Slot: stringPointer(c.Artifact3Slot),
-		Utility1Slot:  stringPointer(c.Utility1Slot),
-		Utility2Slot:  stringPointer(c.Utility2Slot),
+		WeaponSlot:    new(c.WeaponSlot),
+		RuneSlot:      new(c.RuneSlot),
+		ShieldSlot:    new(c.ShieldSlot),
+		HelmetSlot:    new(c.HelmetSlot),
+		BodyArmorSlot: new(c.BodyArmorSlot),
+		LegArmorSlot:  new(c.LegArmorSlot),
+		BootsSlot:     new(c.BootsSlot),
+		Ring1Slot:     new(c.Ring1Slot),
+		Ring2Slot:     new(c.Ring2Slot),
+		AmuletSlot:    new(c.AmuletSlot),
+		Artifact1Slot: new(c.Artifact1Slot),
+		Artifact2Slot: new(c.Artifact2Slot),
+		Artifact3Slot: new(c.Artifact3Slot),
+		Utility1Slot:  new(c.Utility1Slot),
+		Utility2Slot:  new(c.Utility2Slot),
 	}
 	if c.Utility1Slot != "" {
-		result.Utility1SlotQuantity = intPointer(c.Utility1SlotQuantity)
+		result.Utility1SlotQuantity = new(c.Utility1SlotQuantity)
 	}
 	if c.Utility2Slot != "" {
-		result.Utility2SlotQuantity = intPointer(c.Utility2SlotQuantity)
+		result.Utility2SlotQuantity = new(c.Utility2SlotQuantity)
 	}
 	return result
 }
@@ -142,7 +142,7 @@ func CharacterUtilities(c schemas.FakeCharacterSchema) map[string]int {
 }
 
 func SetSlot(c *schemas.FakeCharacterSchema, slot, value string) {
-	p := stringPointer(value)
+	p := new(value)
 	switch slot {
 	case "weapon":
 		c.WeaponSlot = p
@@ -178,7 +178,7 @@ func SetSlot(c *schemas.FakeCharacterSchema, slot, value string) {
 }
 
 func SetQuantity(c *schemas.FakeCharacterSchema, slot string, quantity int) {
-	p := intPointer(quantity)
+	p := new(quantity)
 	if slot == "utility1" {
 		c.Utility1SlotQuantity = p
 	}
@@ -186,6 +186,3 @@ func SetQuantity(c *schemas.FakeCharacterSchema, slot string, quantity int) {
 		c.Utility2SlotQuantity = p
 	}
 }
-
-func stringPointer(value string) *string { return &value }
-func intPointer(value int) *int          { return &value }
