@@ -119,13 +119,7 @@ func foodRestock(d deps, character schemas.CharacterSchema, food string, bankQty
 				remaining = 0
 				break
 			}
-			chunk := remaining
-			if bankQty[code] < chunk {
-				chunk = bankQty[code]
-			}
-			if space < chunk {
-				chunk = space
-			}
+			chunk := min(space, min(bankQty[code], remaining))
 			withdrawData, err := d.myActionBankWithdrawItem(character.Name, []schemas.SimpleItemSchema{
 				{Code: code, Quantity: chunk},
 			})

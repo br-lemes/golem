@@ -355,10 +355,7 @@ func applyForcedFightGroup(slots map[string]string, groupSlots []string, forced 
 	keep := make(map[string]int)
 	remaining := make(map[string]int)
 	for code, need := range forced {
-		kept := existing[code]
-		if kept > need {
-			kept = need
-		}
+		kept := min(existing[code], need)
 		keep[code] = kept
 		remaining[code] = need - kept
 	}

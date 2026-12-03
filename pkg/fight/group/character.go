@@ -38,10 +38,7 @@ func CharactersFromFile(path string) ([]schemas.FakeCharacterSchema, error) {
 }
 
 func FighterFromFakeCharacter(index int, character schemas.FakeCharacterSchema) Fighter {
-	level := character.Level
-	if level < 1 {
-		level = 1
-	}
+	level := max(character.Level, 1)
 	name := fmt.Sprintf("Character_%d", index+1)
 	items := []string{}
 	slots := []*string{

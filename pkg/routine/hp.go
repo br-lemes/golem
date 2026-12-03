@@ -81,10 +81,7 @@ func hp(d deps, character schemas.CharacterSchema, hpOptions HpOptions) (schemas
 		if neededHp <= 0 {
 			break
 		}
-		qtyToUse := (neededHp + food.Heal - 1) / food.Heal
-		if qtyToUse > food.Quantity {
-			qtyToUse = food.Quantity
-		}
+		qtyToUse := min((neededHp+food.Heal-1)/food.Heal, food.Quantity)
 		if qtyToUse <= 0 {
 			//+gocover:ignore:block positive inputs make qtyToUse at least one
 			continue

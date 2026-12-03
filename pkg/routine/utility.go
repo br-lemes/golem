@@ -197,13 +197,7 @@ func utilityRestock(d deps, character schemas.CharacterSchema, utility1, utility
 				console.Printf("No inventory space to withdraw more %s for %s\n", s.code, s.slot)
 				break
 			}
-			chunk := remaining
-			if bankQty[s.code] < chunk {
-				chunk = bankQty[s.code]
-			}
-			if freeSpace < chunk {
-				chunk = freeSpace
-			}
+			chunk := min(freeSpace, min(bankQty[s.code], remaining))
 			withdrawData, err := d.myActionBankWithdrawItem(character.Name, []schemas.SimpleItemSchema{
 				{Code: s.code, Quantity: chunk},
 			})

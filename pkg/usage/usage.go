@@ -465,6 +465,7 @@ func combatItems(character schemas.CharacterSchema, owned map[string]int) map[st
 	}
 	return available
 }
+
 func cloneCounts(source map[string]int) map[string]int {
 	result := map[string]int{}
 	for code, quantity := range source {
@@ -472,6 +473,7 @@ func cloneCounts(source map[string]int) map[string]int {
 	}
 	return result
 }
+
 func loadoutContains(loadout map[string]string, code string) bool {
 	for _, selected := range loadout {
 		if selected == code {
@@ -489,6 +491,7 @@ func contains(values []string, value string) bool {
 	}
 	return false
 }
+
 func characterLoadout(c schemas.CharacterSchema) map[string]string {
 	return map[string]string{
 		"amulet":     c.AmuletSlot,

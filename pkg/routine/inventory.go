@@ -199,6 +199,7 @@ func restockTravelPotion(d deps, character schemas.CharacterSchema, options Move
 	}
 	return character, nil
 }
+
 func shouldKeepItem(code string, keepTypes []string) bool {
 	if len(keepTypes) == 0 {
 		return false

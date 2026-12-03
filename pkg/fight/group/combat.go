@@ -129,10 +129,7 @@ func NewCombat(fighters []Fighter, monster Monster, rng RNG) Combat {
 	players := make([]Player, len(fighters))
 	for i, fighter := range fighters {
 		fighter.Utilities = append([]Utility(nil), fighter.Utilities...)
-		maxHP := fighter.Stats.HP
-		if maxHP < 1 {
-			maxHP = 1
-		}
+		maxHP := max(fighter.Stats.HP, 1)
 		players[i] = Player{
 			Fighter:       fighter,
 			HP:            float64(maxHP),
@@ -443,10 +440,7 @@ func (combat *Combat) applyPoison(index, turn int) []string {
 	for utility := range player.Fighter.Utilities {
 		u := &player.Fighter.Utilities[utility]
 		if player.Poison > 0 && u.Quantity > 0 && u.Antipoison > 0 {
-			removed := u.Antipoison
-			if removed > player.Poison {
-				removed = player.Poison
-			}
+			removed := min(u.Antipoison, player.Poison)
 			player.Poison -= removed
 			u.Quantity--
 			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and removed %d poison.", turn, index+1, u.Code, removed))
@@ -1025,12 +1019,7 @@ func elemental(attack, bonus, resistance int) int {
 	}
 	return value
 }
-func min(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}
+
 func (combat *Combat) attackLog(index, turn int, hit hit, absorbed int) string {
 	suffix := ""
 	if hit.Critical {
@@ -1048,6 +1037,7 @@ func (combat *Combat) attackLog(index, turn int, hit hit, absorbed int) string {
 func (combat *Combat) barrierLog(turn, absorbed int) string {
 	return fmt.Sprintf("Turn %d: The monster's barrier absorbs %d damage. Barrier HP: %d", turn, absorbed, max(0, int(combat.Monster.Barrier)))
 }
+
 func (combat *Combat) monsterLog(index, turn int, hit hit) string {
 	suffix := ""
 	if hit.Critical {

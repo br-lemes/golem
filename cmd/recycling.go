@@ -96,10 +96,7 @@ func StartRecyclingBot(name string, code string, qty int, enhanced bool, movemen
 		totalItemsInRecipe = totalItemsInRecipe + req.Quantity
 	}
 
-	resourcesReturnedPerItem := ((totalItemsInRecipe - 1) / 5) + 1
-	if resourcesReturnedPerItem < 1 {
-		resourcesReturnedPerItem = 1
-	}
+	resourcesReturnedPerItem := max(((totalItemsInRecipe-1)/5)+1, 1)
 	if enhanced {
 		// Enhanced recycling returns 30% more resources, rounded to the
 		// nearest whole resource and capped by the recipe's ingredients.
@@ -171,10 +168,7 @@ func StartRecyclingBot(name string, code string, qty int, enhanced bool, movemen
 		freeSpace := character.InventoryMaxItems - currentInventoryCount
 
 		if currentInventoryHas > 0 {
-			batchToRecycle := currentInventoryHas
-			if batchToRecycle > remainingToRecycle {
-				batchToRecycle = remainingToRecycle
-			}
+			batchToRecycle := min(currentInventoryHas, remainingToRecycle)
 
 			maxMaterialsReturned := batchToRecycle * resourcesReturnedPerItem
 			netSpaceNeeded := maxMaterialsReturned - batchToRecycle
@@ -240,15 +234,9 @@ func StartRecyclingBot(name string, code string, qty int, enhanced bool, movemen
 		}
 
 		bankAvailable := bankInventory[item.Code]
-		batchSize := remainingToRecycle
-		if batchSize > bankAvailable {
-			batchSize = bankAvailable
-		}
+		batchSize := min(remainingToRecycle, bankAvailable)
 
-		maxSafeBatch := freeSpace / resourcesReturnedPerItem
-		if maxSafeBatch < 1 {
-			maxSafeBatch = 1
-		}
+		maxSafeBatch := max(freeSpace/resourcesReturnedPerItem, 1)
 
 		if batchSize > maxSafeBatch {
 			batchSize = maxSafeBatch
