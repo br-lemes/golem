@@ -26,8 +26,9 @@ func toolSkill(item schemas.ItemSchema) string {
 	}
 	for _, effect := range *item.Effects {
 		for _, operation := range []string{"_gathering", "_crafting"} {
-			if strings.HasSuffix(effect.Code, operation) {
-				return strings.TrimSuffix(effect.Code, operation)
+			before, ok := strings.CutSuffix(effect.Code, operation)
+			if ok {
+				return before
 			}
 		}
 	}

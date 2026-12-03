@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strings"
 
 	best "github.com/br-lemes/golem/pkg/best"
 	"github.com/br-lemes/golem/pkg/catalog"
@@ -280,17 +281,17 @@ func uniqueSeeds(seeds []allocation) []allocation {
 }
 
 func allocationKey(current allocation) string {
-	result := ""
+	var result strings.Builder
 	for i := range current.equipment {
 		for _, slot := range slots {
-			result += fmt.Sprintf("%d:%s=%s,", i, slot, current.equipment[i][slot])
+			fmt.Fprintf(&result, "%d:%s=%s,", i, slot, current.equipment[i][slot])
 		}
 		for _, slot := range []string{"utility1", "utility2"} {
 			utility := current.utilities[i][slot]
-			result += fmt.Sprintf("%d:%s=%s:%d,", i, slot, utility.Code, utility.Quantity)
+			fmt.Fprintf(&result, "%d:%s=%s:%d,", i, slot, utility.Code, utility.Quantity)
 		}
 	}
-	return result
+	return result.String()
 }
 
 func utilityOptions(character schemas.CharacterSchema, available map[string]int) []Utility {
