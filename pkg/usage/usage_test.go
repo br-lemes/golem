@@ -2,6 +2,7 @@ package usage
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -490,7 +491,7 @@ func TestLoadoutAndCountHelpers(t *testing.T) {
 	if !hasB || hasC {
 		t.Fatal("slice containment is incorrect")
 	}
-	cloned := cloneCounts(map[string]int{"iron_sword": 2})
+	cloned := maps.Clone(map[string]int{"iron_sword": 2})
 	cloned["iron_sword"] = 3
 	if cloned["iron_sword"] != 3 {
 		t.Fatal("clone counts was not writable")

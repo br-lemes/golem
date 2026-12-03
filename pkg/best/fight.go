@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 	"slices"
@@ -319,7 +320,7 @@ func applyForcedFightItems(slots map[string]string, forced forcedFight) (map[str
 	if len(forced.counts) == 0 {
 		return slots, false, nil
 	}
-	result := copyStringMap(slots)
+	result := maps.Clone(slots)
 	changed := false
 	types := make([]string, 0, len(forced.types))
 	for itemType := range forced.types {
@@ -477,12 +478,12 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 				limitAdeptRing(heuristic)
 			}
 			heuristicScore := evaluateSimulationLoadout(character, monster, heuristic)
-			finalists = append(finalists, copyStringMap(heuristic))
+			finalists = append(finalists, maps.Clone(heuristic))
 			setSimulationContext(&heuristicScore, character, monster, heuristic)
 			if betterSearchScore(heuristicScore, best) {
 				current = heuristic
 				best = heuristicScore
-				bestLoadout = copyStringMap(heuristic)
+				bestLoadout = maps.Clone(heuristic)
 			}
 		}
 	}
@@ -493,7 +494,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 			}
 			chosen := current[slot]
 			for _, code := range options[slot] {
-				candidate := copyStringMap(current)
+				candidate := maps.Clone(current)
 				candidate[slot] = code
 				if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 					//+gocover:ignore:block individual slots have valid options
@@ -503,7 +504,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 				setSimulationContext(&score, character, monster, candidate)
 				if betterSearchScore(score, best) {
 					best, chosen = score, code
-					bestLoadout = copyStringMap(candidate)
+					bestLoadout = maps.Clone(candidate)
 				}
 			}
 			current[slot] = chosen
@@ -511,17 +512,17 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		chooseSimulationGroup(character, monster, current, simulationRingSlots, options["ring1"], available, allowDuplicateAdeptRing)
 		chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options["artifact1"], available, allowDuplicateAdeptRing)
 		current, best = keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
-		bestLoadout = copyStringMap(current)
+		bestLoadout = maps.Clone(current)
 	}
 	if best.Winrate < 100 {
 		current, best = refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, candidateSimulationIterations, betterSearchScore)
-		bestLoadout = copyStringMap(current)
+		bestLoadout = maps.Clone(current)
 	}
-	current = copyStringMap(bestLoadout)
-	finalists = append(finalists, copyStringMap(current))
+	current = maps.Clone(bestLoadout)
+	finalists = append(finalists, maps.Clone(current))
 	finalists = uniqueSimulationLoadouts(finalists)
 	bestLoadout, best = chooseFinalist(character, monster, finalists)
-	current = copyStringMap(bestLoadout)
+	current = maps.Clone(bestLoadout)
 	if best.Winrate < 100 {
 		current, best = refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, finalSimulationIterations, betterSimulationScore)
 	}
@@ -561,7 +562,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		Focus:                 focus,
 		Equipment:             equipment,
 		Utilities:             utilities,
-		FinalEquipment:        copyStringMap(current),
+		FinalEquipment:        maps.Clone(current),
 	}
 	seenUnowned := make(map[string]bool)
 	for _, code := range equipment {
@@ -617,7 +618,7 @@ func simulationUtilityChanges(current map[string]string, character schemas.Chara
 // Artifact slots are interchangeable for combat; this only makes the
 // recommendation stable and avoids needless swaps.
 func alignSimulationArtifacts(character schemas.CharacterSchema, slots map[string]string) map[string]string {
-	result := copyStringMap(slots)
+	result := maps.Clone(slots)
 	original := characterSlots(character)
 	artifactSlots := []string{"artifact1", "artifact2", "artifact3"}
 	for _, slot := range artifactSlots {
@@ -660,7 +661,7 @@ func keepBestSimulationLoadout(character schemas.CharacterSchema, monster schema
 	if betterSearchScore(currentScore, best) {
 		return current, currentScore
 	}
-	return copyStringMap(bestLoadout), best
+	return maps.Clone(bestLoadout), best
 }
 
 func refineWithUtilities(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result, options map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, iterations int, better func(Result, Result) bool) (map[string]string, Result) {
@@ -679,7 +680,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 	}
 	for _, utility1 := range options["utility1"] {
 		for _, utility2 := range options["utility2"] {
-			candidate := copyStringMap(current)
+			candidate := maps.Clone(current)
 			candidate["utility1"] = utility1
 			candidate["utility2"] = utility2
 			if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
@@ -689,11 +690,11 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 			setSimulationContext(&score, character, monster, candidate)
 			if better(score, best) {
 				best = score
-				bestLoadout = copyStringMap(candidate)
+				bestLoadout = maps.Clone(candidate)
 			}
 		}
 	}
-	current = copyStringMap(bestLoadout)
+	current = maps.Clone(bestLoadout)
 	for range 2 {
 		for _, slot := range simulationBestSlots {
 			if slot == "ring1" || slot == "ring2" || strings.HasPrefix(slot, "artifact") {
@@ -701,7 +702,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 			}
 			chosen := current[slot]
 			for _, code := range options[slot] {
-				candidate := copyStringMap(current)
+				candidate := maps.Clone(current)
 				candidate[slot] = code
 				if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 					continue
@@ -710,7 +711,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 				setSimulationContext(&score, character, monster, candidate)
 				if better(score, best) {
 					best, chosen = score, code
-					bestLoadout = copyStringMap(candidate)
+					bestLoadout = maps.Clone(candidate)
 				}
 			}
 			current[slot] = chosen
@@ -719,7 +720,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 	chooseSimulationGroup(character, monster, current, simulationRingSlots, options["ring1"], available, allowDuplicateAdeptRing)
 	chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options["artifact1"], available, allowDuplicateAdeptRing)
 	current, best = keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
-	return copyStringMap(current), best
+	return maps.Clone(current), best
 }
 
 func chooseFinalist(character schemas.CharacterSchema, monster schemas.MonsterSchema, finalists []map[string]string) (map[string]string, Result) {
@@ -729,7 +730,7 @@ func chooseFinalist(character schemas.CharacterSchema, monster schemas.MonsterSc
 		score := evaluateSimulationLoadoutIterations(character, monster, candidate, finalSimulationIterations)
 		setSimulationContext(&score, character, monster, candidate)
 		if bestLoadout == nil || betterSimulationScore(score, best) {
-			bestLoadout = copyStringMap(candidate)
+			bestLoadout = maps.Clone(candidate)
 			best = score
 		}
 	}
@@ -783,7 +784,7 @@ func generateBeamCandidates(character schemas.CharacterSchema, monster schemas.M
 		expanded := make([]map[string]string, 0, len(beam)*len(options[slot]))
 		for _, base := range beam {
 			for _, code := range options[slot] {
-				candidate := copyStringMap(base)
+				candidate := maps.Clone(base)
 				candidate[slot] = code
 				if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 					//+gocover:ignore:block beam options are pre-validated
@@ -946,7 +947,7 @@ func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, mons
 		processSimulationCache[cacheKey] = cachedResult
 		return simulationResultFromCache(cachedResult)
 	}
-	gear := copyStringMap(slots)
+	gear := maps.Clone(slots)
 	utilities := make(map[string]int)
 	for _, slot := range simulationBestUtilitySlots {
 		code := gear[slot]
@@ -1154,14 +1155,14 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 		})
 		options = append([]string{""}, ranked[:12]...)
 	}
-	best := copyStringMap(current)
+	best := maps.Clone(current)
 	bestScore := evaluateSimulationLoadout(character, monster, best)
 	setSimulationContext(&bestScore, character, monster, best)
 	bestKeep := simulationGroupKeepCount(current, best, slots)
 	var visit func(int, []string)
 	visit = func(pos int, chosen []string) {
 		if pos == len(slots) {
-			candidate := copyStringMap(current)
+			candidate := maps.Clone(current)
 			for i, slot := range slots {
 				candidate[slot] = chosen[i]
 			}
@@ -1380,14 +1381,6 @@ func CanEquip(c schemas.CharacterSchema, item schemas.ItemSchema) bool {
 		}
 	}
 	return true
-}
-
-func copyStringMap(source map[string]string) map[string]string {
-	result := make(map[string]string, len(source))
-	for key, value := range source {
-		result[key] = value
-	}
-	return result
 }
 
 func loadoutHasQuantity(slots map[string]string, available map[string]int) bool {

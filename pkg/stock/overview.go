@@ -1,6 +1,7 @@
 package stock
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/br-lemes/golem/pkg/api"
@@ -124,9 +125,7 @@ func directRequirements(stocks map[string]models.Stock, quantities map[string]in
 
 func recipeRequirements(items map[string]*schemas.ItemSchema, offers map[string][]schemas.SimpleNPCItemSchema, direct map[string]goal, quantities map[string]int) (map[string]int, map[string]int) {
 	available := map[string]int{}
-	for code, quantity := range quantities {
-		available[code] = quantity
-	}
+	maps.Copy(available, quantities)
 	required := map[string]int{}
 	needed := map[string]int{}
 	missing := map[string]int{}

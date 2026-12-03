@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -127,7 +128,7 @@ func evaluate(d deps, codes []string, details, cycles, average bool) (map[string
 	}
 
 	for _, code := range insufficientCodes(simulationCharacter, owned) {
-		available := cloneCounts(combatAvailable)
+		available := maps.Clone(combatAvailable)
 		delete(available, code)
 		shortageCombat, err := cachedMarkCombat(d, simulationCharacter, monsters, available, "shortage of "+code)
 		if err != nil {
@@ -140,7 +141,7 @@ func evaluate(d deps, codes []string, details, cycles, average bool) (map[string
 		}
 	}
 	for _, code := range codes {
-		without := cloneCounts(combatAvailable)
+		without := maps.Clone(combatAvailable)
 		delete(without, code)
 		withoutCombat, err := cachedMarkCombat(d, simulationCharacter, monsters, without, "without "+code)
 		if err != nil {
@@ -465,14 +466,6 @@ func combatItems(character schemas.CharacterSchema, owned map[string]int) map[st
 		}
 	}
 	return available
-}
-
-func cloneCounts(source map[string]int) map[string]int {
-	result := map[string]int{}
-	for code, quantity := range source {
-		result[code] = quantity
-	}
-	return result
 }
 
 func loadoutContains(loadout map[string]string, code string) bool {

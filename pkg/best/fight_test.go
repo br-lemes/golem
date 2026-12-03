@@ -2,6 +2,7 @@ package best
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -390,7 +391,7 @@ func TestEffectivePlayerDamageClampsNegativeResistanceMultiplier(t *testing.T) {
 
 func TestLoadoutHelpers(t *testing.T) {
 	loadout := map[string]string{"weapon": "sword"}
-	copy := copyStringMap(loadout)
+	copy := maps.Clone(loadout)
 	copy["weapon"] = "axe"
 	if loadout["weapon"] != "sword" {
 		t.Fatal("copyStringMap aliases its source")

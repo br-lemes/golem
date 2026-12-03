@@ -2,6 +2,7 @@ package group
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"sort"
 	"strings"
@@ -437,13 +438,9 @@ func copyAllocation(source allocation) allocation {
 	}
 	for i, loadout := range source.equipment {
 		result.equipment[i] = map[string]string{}
-		for slot, code := range loadout {
-			result.equipment[i][slot] = code
-		}
+		maps.Copy(result.equipment[i], loadout)
 		result.utilities[i] = map[string]Utility{}
-		for slot, utility := range source.utilities[i] {
-			result.utilities[i][slot] = utility
-		}
+		maps.Copy(result.utilities[i], source.utilities[i])
 	}
 	return result
 }
