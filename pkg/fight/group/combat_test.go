@@ -51,6 +51,11 @@ func TestPoisonAntidoteTicksAndDoesNotReapply(t *testing.T) {
 	if strings.Count(joined, "The monster applies a poison") != 1 {
 		t.Fatalf("poison applications = %d, want 1", strings.Count(joined, "The monster applies a poison"))
 	}
+	application := strings.Index(joined, "The monster applies a poison")
+	tick := strings.Index(joined, "suffers from poison")
+	if application < 0 || tick < 0 || application > tick {
+		t.Fatal("poison was not applied before its first tick")
+	}
 	if !strings.Contains(joined, "suffers from poison and loses 50 HP") {
 		t.Fatal("remaining poison did not tick after antidote")
 	}

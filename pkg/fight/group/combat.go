@@ -448,11 +448,6 @@ func (combat *Combat) applyPoison(index, turn int) []string {
 		}
 	}
 	if player.Poison <= 0 {
-		if !player.PoisonStarted && combat.Monster.Stats.Poison > 0 && combat.Monster.Turns > 0 {
-			player.Poison = combat.Monster.Stats.Poison
-			player.PoisonStarted = true
-			return append(logs, fmt.Sprintf("Turn %d: The monster applies a poison of %d on Character_%d. (Character poison: %d)", turn, player.Poison, index+1, player.Poison))
-		}
 		return logs
 	}
 	damage := player.Poison
@@ -711,6 +706,12 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 	}
 	if combat.Players[index].Fighter.Stats.Burn > 0 && combat.Monster.BurnDamage > 0 {
 		logs = append(logs, combat.applyMonsterBurn(turn)...)
+	}
+	if !combat.Players[index].PoisonStarted && combat.Monster.Stats.Poison > 0 {
+		player := &combat.Players[index]
+		player.Poison = combat.Monster.Stats.Poison
+		player.PoisonStarted = true
+		logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a poison of %d on Character_%d. (Character poison: %d)", turn, player.Poison, index+1, player.Poison))
 	}
 	if combat.Monster.BarrierAmount > 0 && combat.Monster.Turns%5 == 0 {
 		combat.Monster.Barrier = combat.Monster.BarrierAmount
