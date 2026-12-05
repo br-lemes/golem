@@ -6,11 +6,9 @@ import (
 
 	"github.com/br-lemes/golem/pkg/api"
 	"github.com/br-lemes/golem/pkg/best"
-	"github.com/br-lemes/golem/pkg/cache"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/routine"
-	"github.com/br-lemes/golem/pkg/schemas"
 	"github.com/br-lemes/golem/pkg/stock"
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
@@ -74,9 +72,21 @@ Arguments:
 				return fmt.Errorf("level %d cannot be reached while gathering %s; this resource grants XP up to level %d", flags.Level, code, maxResourceLevel)
 			}
 		}
-		stockCodes, err := gatheringStockCodes(resource, flags.Stock)
+		stockCodes, err := stock.Objectives(resource.Drops, flags.Stock)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w from resource %s", err, resource.Code)
+		}
+		if len(flags.Stock) > 0 {
+			if len(stockCodes) == 0 {
+				return nil
+			}
+			complete, err := stock.Complete(stockCodes)
+			if err != nil {
+				return err
+			}
+			if complete {
+				return nil
+			}
 		}
 		equipments, err := best.FindEquipmentSchemas(character, best.EquipmentOptions{
 			UniqueAdeptRing: true,
@@ -102,7 +112,7 @@ Arguments:
 				}
 			}
 			if len(stockCodes) > 0 {
-				complete, err := gatheringStockComplete(stockCodes)
+				complete, err := stock.Complete(stockCodes)
 				if err != nil {
 					return err
 				}
@@ -129,57 +139,6 @@ Arguments:
 		}
 		return nil
 	},
-}
-
-func gatheringStockCodes(resource *schemas.ResourceSchema, requested []string) ([]string, error) {
-	drops := make([]string, 0, len(resource.Drops))
-	for _, drop := range resource.Drops {
-		drops = append(drops, drop.Code)
-	}
-	configured := cache.ListStocks()
-	all := len(requested) == 1 && requested[0] == "all"
-	if all {
-		requested = nil
-		for _, item := range configured {
-			if item.Enabled && item.Mode != "" && slices.Contains(drops, item.Code) {
-				requested = append(requested, item.Code)
-			}
-		}
-		if len(requested) == 0 {
-			return nil, fmt.Errorf("no stock is configured for resource %s", resource.Code)
-		}
-	}
-	result := make([]string, 0, len(requested))
-	for _, code := range requested {
-		if code == "all" || !slices.Contains(drops, code) {
-			return nil, fmt.Errorf("item %s is not a drop from resource %s", code, resource.Code)
-		}
-		found := false
-		for _, item := range configured {
-			if item.Code == code && item.Enabled && item.Mode != "" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("stock is not configured for %s", code)
-		}
-		result = append(result, code)
-	}
-	return result, nil
-}
-
-func gatheringStockComplete(codes []string) (bool, error) {
-	overview, err := stock.Overview(cache.ListStocks(), codes, false)
-	if err != nil {
-		return false, err
-	}
-	for _, code := range codes {
-		if overview[code].Needed > 0 {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 func gatheringStockCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
