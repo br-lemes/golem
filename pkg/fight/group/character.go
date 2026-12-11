@@ -62,43 +62,41 @@ func FighterFromFakeCharacter(index int, character schemas.FakeCharacterSchema) 
 		}
 	}
 	fighter := FighterFromLoadout(name, level, items)
-	applyUtilityBoosts(&fighter.Stats, character.Utility1Slot)
-	applyUtilityBoosts(&fighter.Stats, character.Utility2Slot)
-	fighter.Utilities = append(fighter.Utilities, utilitiesFromSlot(character.Utility1Slot, character.Utility1SlotQuantity)...)
-	fighter.Utilities = append(fighter.Utilities, utilitiesFromSlot(character.Utility2Slot, character.Utility2SlotQuantity)...)
+	if character.Utility1SlotQuantity != nil {
+		fighter.UtilityQuantities[0] = *character.Utility1SlotQuantity
+	}
+	if character.Utility2SlotQuantity != nil {
+		fighter.UtilityQuantities[1] = *character.Utility2SlotQuantity
+	}
+	fighter.Boosts = append(fighter.Boosts, utilityBoosts(character.Utility1Slot, character.Utility1SlotQuantity, 0)...)
+	fighter.Boosts = append(fighter.Boosts, utilityBoosts(character.Utility2Slot, character.Utility2SlotQuantity, 1)...)
+	fighter.Utilities = append(fighter.Utilities, utilitiesFromSlot(character.Utility1Slot, character.Utility1SlotQuantity, 0)...)
+	fighter.Utilities = append(fighter.Utilities, utilitiesFromSlot(character.Utility2Slot, character.Utility2SlotQuantity, 1)...)
 	return fighter
 }
 
-func applyUtilityBoosts(stats *Stats, code *string) {
-	if code == nil {
-		return
+func utilityBoosts(code *string, quantity *int, slot int) []Boost {
+	if code == nil || quantity == nil || *quantity <= 0 {
+		return nil
 	}
 	item, found := catalog.Items().Get(*code)
 	if !found || item.Effects == nil {
-		return
+		return nil
 	}
+	var boosts []Boost
 	for _, effect := range *item.Effects {
 		switch effect.Code {
-		case "boost_hp":
-			stats.HP += effect.Value
-		case "boost_dmg_fire":
-			stats.DmgFire += effect.Value
-		case "boost_dmg_earth":
-			stats.DmgEarth += effect.Value
-		case "boost_dmg_water":
-			stats.DmgWater += effect.Value
-		case "boost_dmg_air":
-			stats.DmgAir += effect.Value
-		case "boost_res_fire":
-			stats.ResFire += effect.Value
-		case "boost_res_earth":
-			stats.ResEarth += effect.Value
-		case "boost_res_water":
-			stats.ResWater += effect.Value
-		case "boost_res_air":
-			stats.ResAir += effect.Value
+		case "boost_hp", "boost_dmg_fire", "boost_dmg_earth", "boost_dmg_water",
+			"boost_dmg_air", "boost_res_fire", "boost_res_earth", "boost_res_water", "boost_res_air":
+			boosts = append(boosts, Boost{
+				Name:  item.Name,
+				Code:  effect.Code,
+				Value: effect.Value,
+				Slot:  slot,
+			})
 		}
 	}
+	return boosts
 }
 
 func FighterFromLoadout(name string, level int, items []string) Fighter {
@@ -120,7 +118,7 @@ func FighterFromLoadout(name string, level int, items []string) Fighter {
 	return fighter
 }
 
-func utilitiesFromSlot(code *string, quantity *int) []Utility {
+func utilitiesFromSlot(code *string, quantity *int, slot int) []Utility {
 	if code == nil || quantity == nil || *quantity <= 0 {
 		return nil
 	}
@@ -128,7 +126,7 @@ func utilitiesFromSlot(code *string, quantity *int) []Utility {
 	if !found || item.Effects == nil {
 		return nil
 	}
-	utility := Utility{Code: *code, Quantity: *quantity}
+	utility := Utility{Code: *code, Quantity: *quantity, Slot: slot}
 	for _, effect := range *item.Effects {
 		switch effect.Code {
 		case "restore":
@@ -179,6 +177,8 @@ func applyEffect(stats *Stats, code string, value int) {
 		stats.CriticalStrike += value
 	case "initiative":
 		stats.Initiative += value
+	case "haste":
+		stats.Haste += value
 	case "threat":
 		stats.Threat += value
 	case "shell":
@@ -266,6 +266,9 @@ func MonsterFromSchema(monster schemas.MonsterSchema) Monster {
 			}
 			if effect.Code == "lifesteal" {
 				result.Stats.Lifesteal = effect.Value
+			}
+			if effect.Code == "enchanted_mirror" {
+				result.Stats.EnchantedMirror = effect.Value
 			}
 			if effect.Code == "healing" {
 				result.Stats.Healing = effect.Value

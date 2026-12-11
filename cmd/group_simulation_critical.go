@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/br-lemes/golem/pkg/api"
@@ -43,7 +44,8 @@ var groupSimulationCriticalCmd = &cobra.Command{
 		if len(remote.Results) == 0 {
 			return fmt.Errorf("API returned no combat result")
 		}
-		sequence := groupCriticalSequence(remote.Results[0].Logs)
+		apiLogs := remote.Results[0].Logs
+		sequence := groupCriticalSequence(apiLogs)
 		targets := groupTargetSequence(remote.Results[0].Logs)
 		actions := groupActionSequence(remote.Results[0].Logs)
 		bubbles := groupBubbleSequence(remote.Results[0].Logs)
@@ -61,6 +63,7 @@ var groupSimulationCriticalCmd = &cobra.Command{
 			combat.GuardDecisions = groupGuardSequence(remote.Results[0].Logs)
 			localResults = append(localResults, groupSimulationResult(combat.Run(100), true))
 		}
+		localLogs := localResults[0].Logs
 		diagnostics := groupSimulationDiagnostics(remote.Results, fighters, *monster)
 		if !flags.Logs {
 			remote.Results[0].Logs = []string{}
@@ -77,10 +80,11 @@ var groupSimulationCriticalCmd = &cobra.Command{
 			Local: groupSimulationReport(localResults, flags.Logs, fighters, *monster),
 		}
 		comparison.Differences = groupDiagnosticDifferences(apiOutput.Diagnostics, comparison.Local.Diagnostics)
-		apiDamage := groupDamageSequence(remote.Results[0].Logs)
-		localDamage := groupDamageSequence(localResults[0].Logs)
-		apiActors := groupDamageActors(remote.Results[0].Logs)
-		localActors := groupDamageActors(localResults[0].Logs)
+		comparison.Differences = append(comparison.Differences, groupResultDifferences(remote.Results[0], localResults[0])...)
+		apiDamage := groupDamageSequence(apiLogs)
+		localDamage := groupDamageSequence(localLogs)
+		apiActors := groupDamageActors(apiLogs)
+		localActors := groupDamageActors(localLogs)
 		limit := min(len(localDamage), len(apiDamage))
 		for index := range limit {
 			if apiActors[index] != localActors[index] {
@@ -97,6 +101,52 @@ var groupSimulationCriticalCmd = &cobra.Command{
 		}
 		return console.Auto(comparison)
 	},
+}
+
+func groupResultDifferences(api, local schemas.CombatResultSchema) []string {
+	var differences []string
+	if api.Result != local.Result {
+		differences = append(differences, "result")
+	}
+	if api.Turns != local.Turns {
+		differences = append(differences, "turns")
+	}
+	if len(api.CharacterResults) != len(local.CharacterResults) {
+		differences = append(differences, "character_results.length")
+	}
+	for index := range min(len(api.CharacterResults), len(local.CharacterResults)) {
+		for _, key := range []string{
+			"final_hp",
+			"utility1_slot_quantity",
+			"utility2_slot_quantity",
+		} {
+			a, aOK := api.CharacterResults[index][key]
+			b, bOK := local.CharacterResults[index][key]
+			if aOK != bOK || !groupResultValueEqual(a, b) {
+				differences = append(differences, fmt.Sprintf("character_results.%d.%s", index+1, key))
+			}
+		}
+	}
+	return differences
+}
+
+func groupResultValueEqual(a, b any) bool {
+	number := func(value any) (float64, bool) {
+		switch value := value.(type) {
+		case int:
+			return float64(value), true
+		case float64:
+			return value, true
+		default:
+			return 0, false
+		}
+	}
+	x, xOK := number(a)
+	y, yOK := number(b)
+	if xOK && yOK {
+		return x == y
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 func init() {
@@ -153,6 +203,20 @@ func groupDiagnosticDifferences(api, local map[string]any) []string {
 			differences = append(differences, fmt.Sprintf("diagnostics.%s", name))
 		}
 	}
+	apiMonster, _ := api["monster"].(map[string]any)
+	localMonster, _ := local["monster"].(map[string]any)
+	for key, apiValue := range apiMonster {
+		localValue, found := localMonster[key]
+		if !found || !groupResultValueEqual(apiValue, localValue) {
+			differences = append(differences, "diagnostics.monster."+key)
+		}
+	}
+	for key := range localMonster {
+		_, found := apiMonster[key]
+		if !found {
+			differences = append(differences, "diagnostics.monster."+key)
+		}
+	}
 	return differences
 }
 
@@ -176,7 +240,21 @@ func groupBubbleSequence(logs []string) []int {
 func groupActionSequence(logs []string) []group.ActionDecision {
 	decisions := []group.ActionDecision{}
 	previous := ""
-	for _, log := range logs {
+	for i, log := range logs {
+		if strings.Contains(log, "Monster suffers ") && strings.Contains(log, " burn damage.") && i+1 < len(logs) {
+			prefix, _, found := strings.Cut(log, ": ")
+			if found && logs[i+1] == prefix+": Monster has been defeated!" {
+				var turn int
+				_, err := fmt.Sscanf(prefix, "Turn %d", &turn)
+				if err == nil {
+					decisions = append(decisions, group.ActionDecision{
+						Turn:  turn,
+						Actor: -1,
+					})
+				}
+			}
+			continue
+		}
 		if !strings.Contains(log, " used ") {
 			continue
 		}
@@ -238,7 +316,7 @@ func groupCriticalSequence(logs []string) []group.CriticalDecision {
 	sequence := []group.CriticalDecision{}
 	previous := ""
 	for _, log := range logs {
-		if !strings.Contains(log, "used ") {
+		if !strings.Contains(log, " used ") || !strings.Contains(log, " attack ") || !strings.Contains(log, " dealt ") {
 			continue
 		}
 		parts := strings.SplitN(log, ": ", 2)

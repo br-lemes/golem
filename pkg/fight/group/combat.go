@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"strings"
 	"time"
+
+	"github.com/br-lemes/golem/pkg/catalog"
 )
 
 type RNG func() float64
@@ -40,10 +42,19 @@ type Stats struct {
 }
 
 type Fighter struct {
-	Name      string
-	Level     int
-	Stats     Stats
-	Utilities []Utility
+	Name              string
+	Level             int
+	Stats             Stats
+	Utilities         []Utility
+	Boosts            []Boost
+	UtilityQuantities [2]int
+}
+
+type Boost struct {
+	Name  string
+	Code  string
+	Value int
+	Slot  int
 }
 
 type Utility struct {
@@ -52,6 +63,7 @@ type Utility struct {
 	SplashRestore int
 	Antipoison    int
 	Quantity      int
+	Slot          int
 }
 
 type Player struct {
@@ -77,24 +89,26 @@ type Player struct {
 }
 
 type Monster struct {
-	Name           string
-	Stats          Stats
-	HP             float64
-	MaxHP          float64
-	Type           string
-	Barrier        float64
-	BarrierAmount  float64
-	Turns          int
-	Reconstitution int
-	VoidDrain      int
-	BerserkerRage  int
-	Berserked      bool
-	FrenzyPending  bool
-	GreedStacks    int
-	GreedAwakened  bool
-	BubbleElement  int
-	BaseRes        [4]int
-	BurnDamage     float64
+	Name            string
+	Stats           Stats
+	HP              float64
+	MaxHP           float64
+	Type            string
+	Barrier         float64
+	BarrierAmount   float64
+	Turns           int
+	Reconstitution  int
+	VoidDrain       int
+	BerserkerRage   int
+	Berserked       bool
+	FrenzyPending   bool
+	GreedStacks     int
+	GreedAwakened   bool
+	BubbleElement   int
+	BaseRes         [4]int
+	BurnDamage      float64
+	MirrorActivated bool
+	MirrorLastTurn  int
 }
 
 type Combat struct {
@@ -116,10 +130,11 @@ type Combat struct {
 }
 
 type Result struct {
-	Win     bool
-	Turns   int
-	Logs    []string
-	FinalHP []float64
+	Win               bool
+	Turns             int
+	Logs              []string
+	FinalHP           []float64
+	UtilityQuantities [][2]int
 }
 
 func NewCombat(fighters []Fighter, monster Monster, rng RNG) Combat {
@@ -227,13 +242,7 @@ func (combat *Combat) Run(maxTurns int) Result {
 			break
 		}
 	}
-	finalHP := make([]float64, len(combat.Players))
-	for i, player := range combat.Players {
-		finalHP[i] = player.HP
-	}
-	win := combat.won(turns, maxTurns)
-	logs = append(logs, combat.fightResultLog(win))
-	return Result{Win: win, Turns: turns, Logs: logs, FinalHP: finalHP}
+	return combat.finishResult(turns, maxTurns, logs)
 }
 
 func (combat *Combat) runReplay(maxTurns int, logs []string) Result {
@@ -276,12 +285,20 @@ func (combat *Combat) runReplay(maxTurns int, logs []string) Result {
 
 func (combat *Combat) finishResult(turns, maxTurns int, logs []string) Result {
 	finalHP := make([]float64, len(combat.Players))
+	quantities := make([][2]int, len(combat.Players))
 	for i, player := range combat.Players {
 		finalHP[i] = player.HP
+		quantities[i] = player.Fighter.UtilityQuantities
 	}
 	win := combat.won(turns, maxTurns)
 	logs = append(logs, combat.fightResultLog(win))
-	return Result{Win: win, Turns: turns, Logs: logs, FinalHP: finalHP}
+	return Result{
+		Win:               win,
+		Turns:             turns,
+		Logs:              logs,
+		FinalHP:           finalHP,
+		UtilityQuantities: quantities,
+	}
 }
 
 func (combat *Combat) won(turns, maxTurns int) bool {
@@ -307,6 +324,14 @@ func (combat *Combat) preparePlayerAction(index, turn int) []string {
 		logs = append(logs, guardLog)
 	}
 	combat.Players[index].PlayedTurns++
+	if combat.Players[index].PlayedTurns == 1 {
+		logs = append(logs, combat.applyBoosts(index, turn)...)
+		if combat.Players[index].Fighter.Stats.Burn > 0 {
+			burn := burnAmount(combat.Players[index].Fighter.Stats, combat.Players[index].Fighter.Stats.Burn)
+			combat.Monster.BurnDamage += burn
+			logs = append(logs, fmt.Sprintf("Turn 1: Character_%d applies a burn of %d on the monster. (Monster burn: %d)", index+1, int(burn), int(combat.Monster.BurnDamage)))
+		}
+	}
 	poisonLog := combat.applyPoison(index, turn)
 	logs = append(logs, poisonLog...)
 	utilityLog := combat.consumeRestore(index, turn)
@@ -328,6 +353,59 @@ func (combat *Combat) preparePlayerAction(index, turn int) []string {
 	}
 	if combat.activateShell(index) {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's shell activates, gaining %d%% resistance to all elements for 3 turns!", turn, index+1, combat.Players[index].Fighter.Stats.Shell))
+	}
+	return logs
+}
+
+func (combat *Combat) applyBoosts(index, turn int) []string {
+	player := &combat.Players[index]
+	var logs []string
+	var consumed [2]bool
+	for _, boost := range player.Fighter.Boosts {
+		if boost.Slot >= 0 && boost.Slot < len(consumed) && !consumed[boost.Slot] {
+			if player.Fighter.UtilityQuantities[boost.Slot] > 0 {
+				player.Fighter.UtilityQuantities[boost.Slot]--
+			}
+			consumed[boost.Slot] = true
+		}
+		if boost.Code == "boost_hp" {
+			player.HP += float64(boost.Value)
+			player.MaxHP += float64(boost.Value)
+			player.Fighter.Stats.HP += boost.Value
+			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and increased max HP by %d. (HP: %d/%d)", turn, index+1, boost.Name, boost.Value, int(player.HP), int(player.MaxHP)))
+			continue
+		}
+		var value *int
+		var element, attribute, label string
+		switch boost.Code {
+		case "boost_dmg_fire":
+			value, element = &player.Fighter.Stats.DmgFire, "fire"
+		case "boost_dmg_earth":
+			value, element = &player.Fighter.Stats.DmgEarth, "earth"
+		case "boost_dmg_water":
+			value, element = &player.Fighter.Stats.DmgWater, "water"
+		case "boost_dmg_air":
+			value, element = &player.Fighter.Stats.DmgAir, "air"
+		case "boost_res_fire":
+			value, element = &player.Fighter.Stats.ResFire, "fire"
+		case "boost_res_earth":
+			value, element = &player.Fighter.Stats.ResEarth, "earth"
+		case "boost_res_water":
+			value, element = &player.Fighter.Stats.ResWater, "water"
+		case "boost_res_air":
+			value, element = &player.Fighter.Stats.ResAir, "air"
+		}
+		if value == nil {
+			continue
+		}
+		*value += boost.Value
+		attribute, label = "damage", "New "+element+" damage bonus"
+		displayValue := *value + player.Fighter.Stats.Dmg
+		if strings.HasPrefix(boost.Code, "boost_res_") {
+			attribute, label = "resistance", "Current combat "+element+" resistance"
+			displayValue = *value
+		}
+		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and increased %s %s by %d%%. (%s: %d%%)", turn, index+1, boost.Name, element, attribute, boost.Value, label, displayValue))
 	}
 	return logs
 }
@@ -354,7 +432,7 @@ func (combat *Combat) fightResultLog(win bool) string {
 
 func (combat *Combat) consumeRestore(index, turn int) string {
 	player := &combat.Players[index]
-	if player.HP > player.MaxHP/2 {
+	if player.HP >= player.MaxHP/2 {
 		return ""
 	}
 	for utility := range player.Fighter.Utilities {
@@ -363,6 +441,9 @@ func (combat *Combat) consumeRestore(index, turn int) string {
 			continue
 		}
 		u.Quantity--
+		if player.Fighter.UtilityQuantities[u.Slot] > 0 {
+			player.Fighter.UtilityQuantities[u.Slot]--
+		}
 		player.HP = math.Min(player.MaxHP, player.HP+float64(u.Restore))
 		return fmt.Sprintf("Turn %d: Character_%d used %s and restored %d HP. (HP: %d/%d)", turn, index+1, utilityDisplayName(u.Code), u.Restore, int(player.HP), int(player.MaxHP))
 	}
@@ -414,6 +495,9 @@ func (combat *Combat) consumeSplashRestore(index, turn int) string {
 			return ""
 		}
 		u.Quantity--
+		if combat.Players[index].Fighter.UtilityQuantities[u.Slot] > 0 {
+			combat.Players[index].Fighter.UtilityQuantities[u.Slot]--
+		}
 		ally := &combat.Players[target]
 		before := ally.HP
 		ally.HP = math.Min(ally.MaxHP, ally.HP+float64(u.SplashRestore))
@@ -424,14 +508,11 @@ func (combat *Combat) consumeSplashRestore(index, turn int) string {
 }
 
 func utilityDisplayName(code string) string {
-	switch code {
-	case "health_potion":
-		return "Health Potion"
-	case "health_splash_potion":
-		return "Health Splash Potion"
-	default:
-		return code
+	item, found := catalog.Items().Get(code)
+	if found {
+		return item.Name
 	}
+	return code
 }
 
 func (combat *Combat) applyPoison(index, turn int) []string {
@@ -443,7 +524,10 @@ func (combat *Combat) applyPoison(index, turn int) []string {
 			removed := min(u.Antipoison, player.Poison)
 			player.Poison -= removed
 			u.Quantity--
-			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and removed %d poison.", turn, index+1, u.Code, removed))
+			if player.Fighter.UtilityQuantities[u.Slot] > 0 {
+				player.Fighter.UtilityQuantities[u.Slot]--
+			}
+			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and removed %d poison. (Character poison: %d)", turn, index+1, utilityDisplayName(u.Code), removed, player.Poison))
 			break
 		}
 	}
@@ -486,8 +570,10 @@ func (combat *Combat) attackPlayer(index, turn int) []string {
 func (combat *Combat) attackPlayerHits(index, turn int) []string {
 	player := &combat.Players[index]
 	attacker := player.Fighter.Stats
-	attacker.Dmg += combat.activeFrenzy(index, turn)
-	hits := attackHits(attacker, combat.Monster.Stats, combat.RNG, &combat.criticalIndex, combat.CriticalSequence, combat.nextCritical(index))
+	frenzy := combat.activeFrenzy(index, turn)
+	greed := player.Fighter.Stats.Greed * player.GreedStacks
+	hits := attackHits(attacker, combat.Monster.Stats, combat.RNG, &combat.criticalIndex, combat.CriticalSequence, greed, frenzy, combat.nextCritical(index))
+	player.FrenzyBonus = 0
 	logs := []string{}
 	totalDamage := 0
 	shieldUsed := false
@@ -505,15 +591,6 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 			combat.Monster.HP = 0
 		}
 		logs = append(logs, combat.attackLog(index, turn, hit, absorbed))
-		if hit.Critical && player.Fighter.Stats.Lifesteal > 0 {
-			heal := int(math.Round(float64(hit.Damage) * float64(player.Fighter.Stats.Lifesteal) / 100))
-			before := player.HP
-			player.HP = math.Min(player.MaxHP, player.HP+float64(heal))
-			healed := int(math.Round(player.HP - before))
-			if healed > 0 {
-				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d heals %d HP from lifesteal. HP: %d/%d", turn, index+1, healed, int(player.HP), int(player.MaxHP)))
-			}
-		}
 		if absorbed > 0 {
 			logs = append(logs, combat.barrierLog(turn, absorbed))
 			if combat.Monster.Barrier <= 0 {
@@ -523,6 +600,28 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 		if combat.Monster.Stats.Corrupted > 0 {
 			resistance := combat.reduceMonsterResistance(hit.Element, combat.Monster.Stats.Corrupted)
 			logs = append(logs, fmt.Sprintf("Turn %d: The monster's %s resistance is corrupted and decreases by %d%%. New resistance: %d%%", turn, hit.Element, combat.Monster.Stats.Corrupted, resistance))
+		}
+		if damage > 0 && combat.Monster.Stats.EnchantedMirror > 0 && (!combat.Monster.MirrorActivated || combat.Monster.Turns-combat.Monster.MirrorLastTurn >= 3) {
+			reflected := int(math.Round(float64(damage) * float64(combat.Monster.Stats.EnchantedMirror) / 100))
+			combat.Monster.MirrorActivated = true
+			combat.Monster.MirrorLastTurn = combat.Monster.Turns
+			player.HP = math.Max(0, player.HP-float64(reflected))
+			logs = append(logs, fmt.Sprintf("Turn %d: %s's Enchanted Mirror activates, dealing back %d damage to Character_%d.", turn, combat.Monster.Name, reflected, index+1))
+			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d takes %d reflected damage. Character_%d HP: %d/%d", turn, index+1, reflected, index+1, int(player.HP), int(player.MaxHP)))
+			if player.HP <= 0 {
+				player.Alive = false
+				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d has been defeated!", turn, index+1))
+				break
+			}
+		}
+	}
+	if player.Alive && len(hits) > 0 && hits[0].Critical && player.Fighter.Stats.Lifesteal > 0 {
+		heal := int(math.Round(float64(totalDamage) * float64(player.Fighter.Stats.Lifesteal) / 100))
+		before := player.HP
+		player.HP = math.Min(player.MaxHP, player.HP+float64(heal))
+		healed := int(math.Round(player.HP - before))
+		if healed > 0 {
+			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d heals %d HP from lifesteal. HP: %d/%d", turn, index+1, healed, int(player.HP), int(player.MaxHP)))
 		}
 	}
 	for _, hit := range hits {
@@ -544,19 +643,14 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 	for _, hit := range hits {
 		if hit.Critical && player.Fighter.Stats.Frenzy > 0 {
 			for ally := range combat.Players {
-				combat.Players[ally].FrenzyBonus += player.Fighter.Stats.Frenzy
+				combat.Players[ally].FrenzyBonus = player.Fighter.Stats.Frenzy
 				combat.Players[ally].FrenzyUntil = turn + len(combat.Players) + 1
 			}
 			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Frenzy triggers on critical. +%d%% damage will apply on each ally's next turn, active until the end of Character_%d's next turn.", turn, index+1, player.Fighter.Stats.Frenzy, index+1))
 			break
 		}
 	}
-	if player.Fighter.Stats.Burn > 0 && combat.Monster.BurnDamage == 0 {
-		combat.Monster.BurnDamage = burnAmount(player.Fighter.Stats, player.Fighter.Stats.Burn)
-		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d applies a burn of %d on the monster. (Monster burn: %d)", turn, index+1, int(math.Floor(combat.Monster.BurnDamage)), int(math.Floor(combat.Monster.BurnDamage))))
-	}
 	logs = append(logs, combat.updateMonsterGreed(turn)...)
-	logs = append(logs, combat.checkMonsterBerserker(turn)...)
 	return logs
 }
 
@@ -584,13 +678,13 @@ func (combat *Combat) updateMonsterGreed(turn int) []string {
 		}
 		return nil
 	}
-	logs := []string{}
-	for combat.Monster.GreedStacks < thresholds {
-		combat.Monster.GreedStacks++
-		total := combat.Monster.Stats.Greed * combat.Monster.GreedStacks
-		logs = append(logs, fmt.Sprintf("Turn %d: Greed empowers the monster (+%d%% damage, total +%d%%).", turn, combat.Monster.Stats.Greed, total))
+	if thresholds <= combat.Monster.GreedStacks {
+		return nil
 	}
-	return logs
+	increase := combat.Monster.Stats.Greed * (thresholds - combat.Monster.GreedStacks)
+	combat.Monster.GreedStacks = thresholds
+	total := combat.Monster.Stats.Greed * thresholds
+	return []string{fmt.Sprintf("Turn %d: Greed empowers the monster (+%d%% damage, total +%d%%).", turn, increase, total)}
 }
 
 func (combat *Combat) checkMonsterBerserker(turn int) []string {
@@ -670,13 +764,14 @@ func (combat *Combat) activeFrenzy(index, turn int) int {
 	if turn > player.FrenzyUntil {
 		player.FrenzyBonus = 0
 	}
-	return player.FrenzyBonus + player.Fighter.Stats.Greed*player.GreedStacks
+	return player.FrenzyBonus
 }
 
 func (combat *Combat) attackMonster(index, turn int) []string {
 	combat.Monster.Turns++
 	logs := []string{}
 	logs = append(logs, combat.awakenMonsterGreed(turn)...)
+	logs = append(logs, combat.checkMonsterBerserker(turn)...)
 	if combat.Monster.Stats.SunShield > 0 {
 		logs = append(logs, fmt.Sprintf("Turn %d: Sun Shield activates. The first hit each turn is reduced by %d%%.", turn, combat.Monster.Stats.SunShield))
 	}
@@ -684,11 +779,20 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		combat.Monster.HP = combat.Monster.MaxHP
 		logs = append(logs, fmt.Sprintf("Turn %d: The monster uses Reconstitution and restores all HP.", turn))
 	}
-	if combat.Monster.VoidDrain > 0 && combat.Monster.Turns%4 == 0 && combat.Players[index].HP > 0 {
-		drain := math.Min(combat.Players[index].HP, math.Round(combat.Players[index].MaxHP*float64(combat.Monster.VoidDrain)/100))
-		combat.Players[index].HP -= drain
-		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+drain)
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster uses Void Drain and drains %d HP from Character_%d.", turn, int(drain), index+1))
+	if combat.Monster.VoidDrain > 0 && combat.Monster.Turns%4 == 0 {
+		drained := 0
+		for playerIndex := range combat.Players {
+			player := &combat.Players[playerIndex]
+			if !player.Alive || player.HP <= 0 {
+				continue
+			}
+			drain := int(math.Floor(player.HP * float64(combat.Monster.VoidDrain) / 100))
+			player.HP -= float64(drain)
+			drained += drain
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster drains %d HP from Character_%d using Void Drain. Character_%d HP: %d/%d", turn, drain, playerIndex+1, playerIndex+1, int(player.HP), int(player.MaxHP)))
+		}
+		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(drained))
+		logs = append(logs, fmt.Sprintf("Turn %d: The monster heals %d HP from Void Drain. %s HP: %d/%d", turn, drained, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 	}
 	if combat.Monster.Stats.Healing > 0 && combat.Monster.Turns%3 == 0 {
 		heal := int(math.Round(combat.Monster.MaxHP * float64(combat.Monster.Stats.Healing) / 100))
@@ -704,8 +808,12 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		combat.Players[index].BurnApplied = true
 		logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a burn of %d on Character_%d. (Character burn: %d)", turn, int(math.Floor(combat.Players[index].BurnDamage)), index+1, int(math.Floor(combat.Players[index].BurnDamage))))
 	}
-	if combat.Players[index].Fighter.Stats.Burn > 0 && combat.Monster.BurnDamage > 0 {
+	if combat.Monster.BurnDamage > 0 {
 		logs = append(logs, combat.applyMonsterBurn(turn)...)
+		if combat.Monster.HP <= 0 {
+			logs = append(logs, fmt.Sprintf("Turn %d: Monster has been defeated!", turn))
+			return logs
+		}
 	}
 	if !combat.Players[index].PoisonStarted && combat.Monster.Stats.Poison > 0 {
 		player := &combat.Players[index]
@@ -732,13 +840,12 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 	if combat.Monster.FrenzyPending {
 		attacker.Dmg += combat.Monster.Stats.Frenzy
 		combat.Monster.FrenzyPending = false
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster's Frenzy activates. +%d%% damage applies on its next attack.", turn, combat.Monster.Stats.Frenzy))
 	}
 	if combat.Monster.Berserked {
 		attacker.Dmg += combat.Monster.BerserkerRage
 	}
 	attacker.Dmg += combat.Monster.Stats.Greed * combat.Monster.GreedStacks
-	hits := attackHits(attacker, defender, combat.RNG, &combat.criticalIndex, combat.CriticalSequence, combat.nextCritical(-1))
+	hits := attackHits(attacker, defender, combat.RNG, &combat.criticalIndex, combat.CriticalSequence, 0, 0, combat.nextCritical(-1))
 	for _, hit := range hits {
 		damage := hit.Damage
 		player.HP -= float64(damage)
@@ -747,14 +854,14 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 			player.HP = 0
 		}
 		logs = append(logs, combat.monsterLog(index, turn, hit))
-		if hit.Critical && combat.Monster.Stats.Lifesteal > 0 {
-			heal := int(math.Floor(float64(hit.Damage) * float64(combat.Monster.Stats.Lifesteal) / 100))
-			before := combat.Monster.HP
-			combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(heal))
-			healed := int(math.Round(combat.Monster.HP - before))
-			if healed > 0 {
-				logs = append(logs, fmt.Sprintf("Turn %d: Monster heals %d HP from lifesteal. %s HP: %d/%d", turn, healed, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
-			}
+	}
+	if len(hits) > 0 && hits[0].Critical && combat.Monster.Stats.Lifesteal > 0 {
+		heal := int(math.Round(float64(totalDamage) * float64(combat.Monster.Stats.Lifesteal) / 100))
+		before := combat.Monster.HP
+		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(heal))
+		healed := int(math.Round(combat.Monster.HP - before))
+		if healed > 0 {
+			logs = append(logs, fmt.Sprintf("Turn %d: Monster heals %d HP from lifesteal. %s HP: %d/%d", turn, healed, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 		}
 	}
 	if guarder >= 0 {
@@ -773,6 +880,7 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 	for _, hit := range hits {
 		if hit.Critical && combat.Monster.Stats.Frenzy > 0 {
 			combat.Monster.FrenzyPending = true
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster's Frenzy triggers on critical. +%d%% damage next turn (until the end of that turn).", turn, combat.Monster.Stats.Frenzy))
 			break
 		}
 	}
@@ -786,7 +894,6 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Enchanted Mirror activates, dealing back %d damage to %s.", turn, index+1, reflected, combat.Monster.Name))
 		logs = append(logs, fmt.Sprintf("Turn %d: %s takes %d reflected damage. %s HP: %d/%d", turn, combat.Monster.Name, reflected, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 		logs = append(logs, combat.updateMonsterGreed(turn)...)
-		logs = append(logs, combat.checkMonsterBerserker(turn)...)
 	}
 	if wasAlive && !player.Alive {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d has been defeated!", turn, index+1))
@@ -805,14 +912,15 @@ func (combat *Combat) updatePlayerGreed(index, turn int) []string {
 	if player.Fighter.Stats.Greed <= 0 {
 		return nil
 	}
-	thresholds := greedThresholds(player.MaxHP, player.HP)
-	logs := []string{}
-	for player.GreedStacks < thresholds {
-		player.GreedStacks++
-		total := player.Fighter.Stats.Greed * player.GreedStacks
-		logs = append(logs, fmt.Sprintf("Turn %d: Greed empowers Character_%d (+%d%% damage, total +%d%%).", turn, index+1, player.Fighter.Stats.Greed, total))
+	lost := math.Max(0, player.MaxHP-math.Max(0, player.HP))
+	thresholds := int(math.Floor(lost * 10 / player.MaxHP))
+	if thresholds <= player.GreedStacks {
+		return nil
 	}
-	return logs
+	increase := player.Fighter.Stats.Greed * (thresholds - player.GreedStacks)
+	player.GreedStacks = thresholds
+	total := player.Fighter.Stats.Greed * player.GreedStacks
+	return []string{fmt.Sprintf("Turn %d: Greed empowers Character_%d (+%d%% damage, total +%d%%).", turn, index+1, increase, total)}
 }
 
 func (combat *Combat) guarderFor(target int) int {
@@ -891,17 +999,36 @@ func (combat *Combat) applyMonsterBurn(turn int) []string {
 	if damage <= 0 {
 		return nil
 	}
-	combat.Monster.HP = math.Max(0, combat.Monster.HP-float64(damage))
+	logs := []string{}
+	absorbed := min(damage, int(combat.Monster.Barrier))
+	if absorbed > 0 {
+		combat.Monster.Barrier -= float64(absorbed)
+		logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier absorbs %d burn damage. Barrier HP: %d", turn, absorbed, int(combat.Monster.Barrier)))
+		if combat.Monster.Barrier <= 0 {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier is destroyed!", turn))
+		}
+	}
+	remaining := damage - absorbed
+	combat.Monster.HP = math.Max(0, combat.Monster.HP-float64(remaining))
 	combat.Monster.BurnDamage = decayBurnDamage(damage)
-	return []string{fmt.Sprintf("Turn %d: Monster suffers %d burn damage. %s HP: %d/%d", turn, damage, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP))}
+	if remaining > 0 {
+		logs = append(logs, fmt.Sprintf("Turn %d: Monster suffers %d burn damage. %s HP: %d/%d", turn, remaining, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
+	}
+	return logs
 }
 
 func burnAmount(stats Stats, percent int) float64 {
-	total := elemental(stats.AttackFire, stats.Dmg+stats.DmgFire, 0)
-	total += elemental(stats.AttackEarth, stats.Dmg+stats.DmgEarth, 0)
-	total += elemental(stats.AttackWater, stats.Dmg+stats.DmgWater, 0)
-	total += elemental(stats.AttackAir, stats.Dmg+stats.DmgAir, 0)
-	return float64(total) * float64(percent) / 100
+	attacks := []int{
+		elemental(stats.AttackFire, stats.Dmg+stats.DmgFire, 0, 0, 0),
+		elemental(stats.AttackEarth, stats.Dmg+stats.DmgEarth, 0, 0, 0),
+		elemental(stats.AttackWater, stats.Dmg+stats.DmgWater, 0, 0, 0),
+		elemental(stats.AttackAir, stats.Dmg+stats.DmgAir, 0, 0, 0),
+	}
+	var total float64
+	for _, attack := range attacks {
+		total += math.Round(float64(attack) * float64(percent) / 100)
+	}
+	return total
 }
 
 func greedThresholds(maxHP, hp float64) int {
@@ -914,10 +1041,11 @@ func greedThresholds(maxHP, hp float64) int {
 }
 
 func decayBurnDamage(damage int) float64 {
-	if damage <= 5 {
-		return math.Floor(float64(damage) * 0.9)
+	if damage <= 0 {
+		return 0
 	}
-	return math.Round(float64(damage) * 0.9)
+	reduction := max(1, int(math.RoundToEven(float64(damage)*0.1)))
+	return float64(max(0, damage-reduction))
 }
 
 func (combat *Combat) activateShell(index int) bool {
@@ -956,7 +1084,7 @@ func (combat *Combat) nextCritical(actor int) *bool {
 	return nil
 }
 
-func attackHits(attacker, defender Stats, rng RNG, index *int, sequence []bool, forced ...*bool) []hit {
+func attackHits(attacker, defender Stats, rng RNG, index *int, sequence []bool, greed, frenzy int, forced ...*bool) []hit {
 	attacks := []struct {
 		attack, bonus, resistance int
 		element                   string
@@ -1000,7 +1128,7 @@ func attackHits(attacker, defender Stats, rng RNG, index *int, sequence []bool, 
 		if attack.attack == 0 {
 			continue
 		}
-		damage := elemental(attack.attack, attack.bonus, attack.resistance)
+		damage := elemental(attack.attack, attack.bonus, attack.resistance, greed, frenzy)
 		if critical {
 			damage = int(math.Round(float64(damage) * 1.5))
 		}
@@ -1009,12 +1137,14 @@ func attackHits(attacker, defender Stats, rng RNG, index *int, sequence []bool, 
 	return hits
 }
 
-func elemental(attack, bonus, resistance int) int {
+func elemental(attack, bonus, resistance, greed, frenzy int) int {
 	if attack <= 0 {
 		return 0
 	}
 	raw := math.Round(float64(attack) * (1 + float64(bonus)/100))
-	value := int(math.Round(raw * math.Max(0, 1-float64(resistance)/100)))
+	raw += math.Round(float64(attack) * float64(greed) / 100)
+	raw += math.Round(float64(attack) * float64(frenzy) / 100)
+	value := int(math.Round(raw * float64(max(0, 100-resistance)) / 100))
 	if value < 0 {
 		return 0
 	}

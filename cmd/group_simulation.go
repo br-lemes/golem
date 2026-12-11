@@ -78,10 +78,17 @@ func groupSimulationAverageHaste(fighters []group.Fighter) int {
 func groupSimulationResult(result group.Result, logs bool) schemas.CombatResultSchema {
 	characters := make([]map[string]any, len(result.FinalHP))
 	for i, hp := range result.FinalHP {
+		if result.Win && hp <= 0 {
+			hp = 1
+		}
+		var quantities [2]int
+		if i < len(result.UtilityQuantities) {
+			quantities = result.UtilityQuantities[i]
+		}
 		characters[i] = map[string]any{
 			"final_hp":               hp,
-			"utility1_slot_quantity": 0.0,
-			"utility2_slot_quantity": 0.0,
+			"utility1_slot_quantity": quantities[0],
+			"utility2_slot_quantity": quantities[1],
 		}
 	}
 	outputLogs := []string{}
@@ -135,6 +142,7 @@ func groupSimulationReport(results []schemas.CombatResultSchema, includeLogs boo
 }
 
 func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters []group.Fighter, monsterSchema schemas.MonsterSchema) map[string]any {
+	monsterGreed := group.MonsterFromSchema(monsterSchema).Stats.Greed
 	var turns, hp float32
 	for _, result := range results {
 		turns += float32(result.Turns)
@@ -222,11 +230,27 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 				incrementCharacter(characters, character, "shell_expirations")
 			}
 			if strings.Contains(log, "Greed empowers Character_") {
-				player["greed_activations"] = intValue(player["greed_activations"]) + 1
-				incrementCharacter(characters, character, "greed_activations")
+				activations := 1
+				if character >= 0 && character < len(fighters) && fighters[character].Stats.Greed > 0 {
+					var turn, actor, increase int
+					_, err := fmt.Sscanf(log, "Turn %d: Greed empowers Character_%d (+%d%%", &turn, &actor, &increase)
+					if err == nil && increase > 0 {
+						activations = increase / fighters[character].Stats.Greed
+					}
+				}
+				player["greed_activations"] = intValue(player["greed_activations"]) + activations
+				incrementCharacterBy(characters, character, "greed_activations", activations)
 			}
 			if strings.Contains(log, "Greed empowers the monster") {
-				monster["greed_activations"] = intValue(monster["greed_activations"]) + 1
+				activations := 1
+				if monsterGreed > 0 {
+					var turn, increase int
+					_, err := fmt.Sscanf(log, "Turn %d: Greed empowers the monster (+%d%%", &turn, &increase)
+					if err == nil && increase > 0 {
+						activations = increase / monsterGreed
+					}
+				}
+				monster["greed_activations"] = intValue(monster["greed_activations"]) + activations
 			}
 			if strings.Contains(log, "applies a burn") {
 				if strings.Contains(log, "The monster applies") {
@@ -261,22 +285,31 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 				}
 			}
 			if strings.Contains(log, "Enchanted Mirror activates") {
-				player["mirror_activations"] = intValue(player["mirror_activations"]) + 1
+				if strings.Contains(log, ": Character_") {
+					player["mirror_activations"] = intValue(player["mirror_activations"]) + 1
+				} else {
+					monster["mirror_activations"] = intValue(monster["mirror_activations"]) + 1
+				}
 			}
 			if strings.Contains(log, "Frenzy triggers on critical") {
-				player["frenzy_activations"] = intValue(player["frenzy_activations"]) + 1
-				incrementCharacter(characters, character, "frenzy_activations")
-			}
-			if strings.Contains(log, "Frenzy activates") {
-				monster["frenzy_activations"] = intValue(monster["frenzy_activations"]) + 1
+				if strings.Contains(log, ": Character_") {
+					player["frenzy_activations"] = intValue(player["frenzy_activations"]) + 1
+					incrementCharacter(characters, character, "frenzy_activations")
+				} else {
+					monster["frenzy_activations"] = intValue(monster["frenzy_activations"]) + 1
+				}
 			}
 			if strings.Contains(log, "Vampiric Strike heals") {
 				player["lifesteal_activations"] = intValue(player["lifesteal_activations"]) + 1
 				incrementCharacter(characters, character, "vampiric_strike_activations")
 			}
 			if strings.Contains(log, "heals ") && strings.Contains(log, "Healing effect") {
-				player["healing_activations"] = intValue(player["healing_activations"]) + 1
-				incrementCharacter(characters, character, "healing_activations")
+				if strings.Contains(log, ": Character_") {
+					player["healing_activations"] = intValue(player["healing_activations"]) + 1
+					incrementCharacter(characters, character, "healing_activations")
+				} else {
+					monster["healing_activations"] = intValue(monster["healing_activations"]) + 1
+				}
 			}
 			if strings.Contains(log, "Healing Aura heals") {
 				player["healing_aura_activations"] = intValue(player["healing_aura_activations"]) + 1
@@ -292,10 +325,10 @@ func groupSimulationDiagnostics(results []schemas.CombatResultSchema, fighters [
 			if strings.Contains(log, "uses Reconstitution") {
 				monster["reconstitution_activations"] = intValue(monster["reconstitution_activations"]) + 1
 			}
-			if strings.Contains(log, "uses Void Drain") {
+			if strings.Contains(log, "uses Void Drain") || strings.Contains(log, "heals ") && strings.Contains(log, "from Void Drain") {
 				monster["void_drain_activations"] = intValue(monster["void_drain_activations"]) + 1
 			}
-			if strings.Contains(log, "used antipoison") || strings.Contains(log, "used antidote") {
+			if strings.Contains(log, ": Character_") && strings.Contains(log, " used ") && (strings.Contains(strings.ToLower(log), "antipoison") || strings.Contains(strings.ToLower(log), "antidote")) {
 				player["antidotes"] = intValue(player["antidotes"]) + 1
 				incrementCharacter(characters, character, "antidotes")
 			}

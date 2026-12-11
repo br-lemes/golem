@@ -51,8 +51,23 @@ func TestMonsterGreedUsesBoundedHPThresholds(t *testing.T) {
 	if !strings.Contains(joined, "Greed empowers the monster") {
 		t.Fatalf("monster Greed never activated: %s", joined)
 	}
-	if !strings.Contains(joined, "total +50%") {
+	if !strings.Contains(joined, "total +80%") {
 		t.Fatalf("monster Greed used an incorrect HP threshold: %s", joined)
+	}
+}
+
+func TestMonsterGreedGroupsMultipleStacksInOneLog(t *testing.T) {
+	monster := Monster{
+		Stats:         Stats{HP: 100, Greed: 20},
+		HP:            55,
+		MaxHP:         100,
+		GreedAwakened: true,
+	}
+	combat := NewCombat([]Fighter{{Stats: Stats{HP: 100}}}, monster, nil)
+	logs := combat.updateMonsterGreed(2)
+	want := "Turn 2: Greed empowers the monster (+80% damage, total +80%)."
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("greed logs = %v, want %q", logs, want)
 	}
 }
 
@@ -92,5 +107,27 @@ func TestGreedThresholdsUseIntegerTenPercentBlocks(t *testing.T) {
 	got = greedThresholds(455, 273)
 	if got != 4 {
 		t.Fatalf("greed thresholds = %d, want 4", got)
+	}
+}
+
+func TestPlayerGreedUsesExactHPPercentage(t *testing.T) {
+	combat := NewCombat([]Fighter{{Stats: Stats{HP: 2185, Greed: 15}}}, Monster{}, nil)
+	for _, test := range []struct {
+		hp     float64
+		stacks int
+	}{
+		{658, 6},
+		{657, 6},
+		{656, 6},
+		{655, 7},
+		{223, 8},
+		{219, 8},
+		{218, 9},
+	} {
+		combat.Players[0].HP = test.hp
+		combat.updatePlayerGreed(0, 1)
+		if combat.Players[0].GreedStacks != test.stacks {
+			t.Fatalf("HP %v: Greed stacks = %d, want %d", test.hp, combat.Players[0].GreedStacks, test.stacks)
+		}
 	}
 }
