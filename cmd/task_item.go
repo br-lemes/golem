@@ -16,7 +16,6 @@ import (
 const tasksCoin = "tasks_coin"
 
 var forbiddenTaskItem = []string{
-	"enchanted_mushroom",
 	"magic_wood",
 	"magical_plank",
 	"strange_ore",
