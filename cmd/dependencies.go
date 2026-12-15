@@ -59,6 +59,8 @@ func dependenciesValidate(codes []string) error {
 func dependenciesRun(codes []string, flags dependenciesFlags) error {
 	ignoredStockCodes := map[string]bool{}
 	quantities := map[string]int(nil)
+	bankRoots := len(codes) == 0
+	var reserved, held map[string]int
 	var bankItems []schemas.SimpleItemSchema
 	if len(codes) == 0 || flags.Quantities || !flags.IncludeExactStock {
 		items, err := api.MyBankItems()
@@ -78,20 +80,46 @@ func dependenciesRun(codes []string, flags dependenciesFlags) error {
 			}
 		}
 	}
-	if !flags.IncludeExactStock {
+	if !flags.IncludeExactStock || bankRoots {
 		characters, err := api.AccountsCharacters("")
 		if err != nil {
 			return err
 		}
-		ignoredStockCodes = dependenciesIgnoredStockCodes(cache.ListStocks(), stock.ItemQuantities(bankItems, characters))
+		bank, err := api.MyBank()
+		if err != nil {
+			return err
+		}
+		held = stock.ItemQuantities(bankItems, characters)
+		held["gold"] = stock.GoldQuantity(bank.Gold, characters)
+		stocks := cache.ListStocks()
+		reserved = stock.ReservedQuantities(stocks, held)
+		if !flags.IncludeExactStock {
+			ignoredStockCodes = dependenciesIgnoredStockCodes(stocks, held, reserved)
+		}
 	}
-	return console.Auto(dependencyTree(codes, quantities, !flags.Paths, flags.Level, ignoredStockCodes))
+	tree := dependencyTree(codes, quantities, !flags.Paths, flags.Level, ignoredStockCodes)
+	if bankRoots {
+		dependenciesFilterRoots(tree, bankItems, held, reserved)
+	}
+	return console.Auto(tree)
 }
 
-func dependenciesIgnoredStockCodes(stocks []models.Stock, quantities map[string]int) map[string]bool {
+func dependenciesFilterRoots(tree map[string]any, bankItems []schemas.SimpleItemSchema, held, reserved map[string]int) {
+	bank := map[string]int{}
+	for _, item := range bankItems {
+		bank[item.Code] += item.Quantity
+	}
+	for code := range tree {
+		if bank[code] <= 0 && reserved[code] <= held[code] {
+			delete(tree, code)
+		}
+	}
+}
+
+func dependenciesIgnoredStockCodes(stocks []models.Stock, quantities, reserved map[string]int) map[string]bool {
 	result := map[string]bool{}
 	for _, stock := range stocks {
-		if stock.Enabled && stock.Mode == models.StockModeExact && quantities[stock.Code] >= stock.Quantity {
+		if stock.Enabled && stock.Mode == models.StockModeExact && quantities[stock.Code] >= reserved[stock.Code] {
 			result[stock.Code] = true
 		}
 	}
@@ -145,12 +173,15 @@ func dependencyTree(codes []string, quantities map[string]int, expand bool, incl
 		if expand {
 			for _, path := range paths {
 				root := path[0]
-				result[root] = dependencyProducts(root, products, quantities, levels, ignoredStockCodes, map[string]bool{})
+				node := dependencyProducts(root, products, quantities, levels, ignoredStockCodes, map[string]bool{})
+				if node != nil {
+					result[root] = node
+				}
 			}
 			continue
 		}
 		for _, path := range paths {
-			if len(path) > 0 && ignoredStockCodes[path[len(path)-1]] && len(products[path[len(path)-1]]) == 0 {
+			for len(path) > 0 && ignoredStockCodes[path[len(path)-1]] {
 				path = path[:len(path)-1]
 			}
 			addDependencyPath(result, path, quantities, levels)
@@ -214,12 +245,29 @@ func dependencyProducts(code string, products map[string][]string, quantities ma
 		result["_level"] = levels[code]
 	}
 	for _, product := range products[code] {
-		if ancestors[product] || (ignoredStockCodes[product] && len(products[product]) == 0) {
+		if ancestors[product] {
 			continue
 		}
-		result[product] = dependencyProducts(product, products, quantities, levels, ignoredStockCodes, ancestors)
+		child := dependencyProducts(product, products, quantities, levels, ignoredStockCodes, ancestors)
+		if child != nil {
+			result[product] = child
+		}
+	}
+	if ignoredStockCodes[code] && len(result) == lenMetadata(quantities, levels) {
+		return nil
 	}
 	return result
+}
+
+func lenMetadata(quantities, levels map[string]int) int {
+	count := 0
+	if quantities != nil {
+		count++
+	}
+	if levels != nil {
+		count++
+	}
+	return count
 }
 
 func init() {

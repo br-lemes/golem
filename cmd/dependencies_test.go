@@ -4,7 +4,25 @@ import (
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/models"
+	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestDependenciesFilterRoots(t *testing.T) {
+	tree := map[string]any{
+		"bank":      1,
+		"needed":    2,
+		"possible":  3,
+		"satisfied": 4,
+	}
+	bank := []schemas.SimpleItemSchema{{Code: "bank", Quantity: 1}}
+	dependenciesFilterRoots(tree, bank, map[string]int{"satisfied": 2}, map[string]int{
+		"needed":    3,
+		"satisfied": 2,
+	})
+	if len(tree) != 2 || tree["bank"] != 1 || tree["needed"] != 2 {
+		t.Fatalf("filtered roots = %#v", tree)
+	}
+}
 
 func TestDependencyTreeIncludesOnlyRequestedPaths(t *testing.T) {
 	tree := dependencyTree([]string{"copper_ore"}, nil, false, false, nil)
@@ -149,9 +167,43 @@ func TestDependenciesIgnoredStockCodes(t *testing.T) {
 	}
 	quantities := map[string]int{"satisfied": 2, "missing": 1}
 
-	result := dependenciesIgnoredStockCodes(stocks, quantities)
+	result := dependenciesIgnoredStockCodes(stocks, quantities, map[string]int{
+		"satisfied": 2,
+		"missing":   3,
+	})
 	if len(result) != 2 || !result["zero"] || !result["satisfied"] {
 		t.Fatalf("dependenciesIgnoredStockCodes() = %#v", result)
+	}
+}
+
+func TestDependencyProductsPrunesSatisfiedEmptyBranches(t *testing.T) {
+	products := map[string][]string{"wool": {"cloth"}, "cloth": {"armor"}}
+	ignored := map[string]bool{"wool": true, "cloth": true, "armor": true}
+	result := dependencyProducts("wool", products, map[string]int{}, nil, ignored, map[string]bool{})
+	if result != nil {
+		t.Fatalf("fully satisfied branch = %#v, want nil", result)
+	}
+	delete(ignored, "armor")
+	result = dependencyProducts("wool", products, nil, nil, ignored, map[string]bool{})
+	cloth := dependencyChild(t, result, "cloth")
+	dependencyChild(t, cloth, "armor")
+}
+
+func TestDependenciesIgnoredStockCodesReservesDemand(t *testing.T) {
+	stocks := []models.Stock{
+		{Code: "ore", Quantity: 5, Mode: models.StockModeExact, Enabled: true},
+	}
+	result := dependenciesIgnoredStockCodes(stocks, map[string]int{"ore": 7}, map[string]int{
+		"ore": 8,
+	})
+	if result["ore"] {
+		t.Fatal("ore with unmet demand should not be ignored")
+	}
+	result = dependenciesIgnoredStockCodes(stocks, map[string]int{"ore": 8}, map[string]int{
+		"ore": 8,
+	})
+	if !result["ore"] {
+		t.Fatal("ore with satisfied demand should be ignored")
 	}
 }
 

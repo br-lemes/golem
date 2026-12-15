@@ -32,7 +32,7 @@ func Excess(stocks []models.Stock, sell string) (map[string]ItemExcess, error) {
 
 func excess(stocks []models.Stock, quantities map[string]int, sell string, sellable func(string, string) bool) map[string]ItemExcess {
 	result := map[string]ItemExcess{}
-	required, _ := recipeRequirements(catalogItems(), npcOffers(), directRequirements(configured(stocks), quantities, false), quantities)
+	required := ReservedQuantities(stocks, quantities)
 	for _, stock := range stocks {
 		if !stock.Enabled || stock.Mode != models.StockModeExact {
 			continue
@@ -50,6 +50,11 @@ func excess(stocks []models.Stock, quantities map[string]int, sell string, sella
 		}
 	}
 	return result
+}
+
+func ReservedQuantities(stocks []models.Stock, quantities map[string]int) map[string]int {
+	required, _ := recipeRequirements(catalogItems(), npcOffers(), directRequirements(configured(stocks), quantities, false), quantities)
+	return required
 }
 
 func sellable(code, npc string) bool {
