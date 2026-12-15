@@ -1,6 +1,7 @@
 package stock
 
 import (
+	"github.com/br-lemes/golem/pkg/api"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/models"
 )
@@ -12,15 +13,26 @@ type ItemExcess struct {
 }
 
 func Excess(stocks []models.Stock, sell string) (map[string]ItemExcess, error) {
-	quantities, err := heldQuantities()
+	characters, err := api.AccountsCharacters("")
 	if err != nil {
 		return nil, err
 	}
+	items, err := api.MyBankItems()
+	if err != nil {
+		return nil, err
+	}
+	bank, err := api.MyBank()
+	if err != nil {
+		return nil, err
+	}
+	quantities := itemQuantities(items, characters)
+	quantities["gold"] = goldQuantity(bank.Gold, characters)
 	return excess(stocks, quantities, sell, sellable), nil
 }
 
 func excess(stocks []models.Stock, quantities map[string]int, sell string, sellable func(string, string) bool) map[string]ItemExcess {
 	result := map[string]ItemExcess{}
+	required, _ := recipeRequirements(catalogItems(), npcOffers(), directRequirements(configured(stocks), quantities, false), quantities)
 	for _, stock := range stocks {
 		if !stock.Enabled || stock.Mode != models.StockModeExact {
 			continue
@@ -29,11 +41,11 @@ func excess(stocks []models.Stock, quantities map[string]int, sell string, sella
 			continue
 		}
 		current := quantities[stock.Code]
-		if current > stock.Quantity {
+		if current > required[stock.Code] {
 			result[stock.Code] = ItemExcess{
 				Current:  current,
 				Quantity: stock.Quantity,
-				Excess:   current - stock.Quantity,
+				Excess:   current - required[stock.Code],
 			}
 		}
 	}

@@ -85,6 +85,29 @@ func TestDependencyTreeExcludesExactZeroProducts(t *testing.T) {
 	dependencyChild(t, coins, "sonnengott_cloak")
 }
 
+func TestDependencyTreeKeepsSatisfiedIntermediate(t *testing.T) {
+	tree := dependencyTree([]string{"topaz_stone"}, nil, true, false, map[string]bool{
+		"topaz":      true,
+		"topaz_ring": true,
+	})
+	stone := dependencyChild(t, tree, "topaz_stone")
+	topaz := dependencyChild(t, stone, "topaz")
+	dependencyChild(t, topaz, "topaz_amulet")
+	_, exists := topaz["topaz_ring"]
+	if exists {
+		t.Fatal("satisfied leaf should be omitted")
+	}
+}
+
+func TestDependencyPathsKeepSatisfiedIntermediate(t *testing.T) {
+	tree := dependencyTree([]string{"topaz_amulet"}, nil, false, false, map[string]bool{
+		"topaz": true,
+	})
+	stone := dependencyChild(t, tree, "topaz_stone")
+	topaz := dependencyChild(t, stone, "topaz")
+	dependencyChild(t, topaz, "topaz_amulet")
+}
+
 func TestDependencyPathsExcludeExactZeroProducts(t *testing.T) {
 	tree := dependencyTree([]string{"powerful_rune"}, nil, false, false, map[string]bool{
 		"powerful_rune": true,

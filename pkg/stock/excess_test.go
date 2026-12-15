@@ -67,3 +67,34 @@ func TestExcess(t *testing.T) {
 		t.Fatalf("sell excess() = %#v", result)
 	}
 }
+
+func TestExcessReservesRecipeDemand(t *testing.T) {
+	stocks := []models.Stock{
+		{
+			Code:     "gold_ore",
+			Quantity: 5,
+			Mode:     models.StockModeExact,
+			Enabled:  true,
+		},
+		{
+			Code:     "gold_bar",
+			Quantity: 1,
+			Mode:     models.StockModeExact,
+			Enabled:  true,
+		},
+	}
+	sellable := func(string, string) bool { return false }
+	result := excess(stocks, map[string]int{"gold_ore": 20}, "", sellable)
+	if result["gold_ore"].Excess != 5 {
+		t.Fatalf("excess with demand = %#v", result)
+	}
+	result = excess(stocks, map[string]int{"gold_ore": 15}, "", sellable)
+	_, exists := result["gold_ore"]
+	if exists {
+		t.Fatalf("fully reserved ore = %#v", result)
+	}
+	result = excess(stocks[:1], map[string]int{"gold_ore": 10}, "", sellable)
+	if result["gold_ore"].Excess != 5 {
+		t.Fatalf("excess without demand = %#v", result)
+	}
+}

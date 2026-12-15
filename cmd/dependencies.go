@@ -85,11 +85,6 @@ func dependenciesRun(codes []string, flags dependenciesFlags) error {
 		}
 		ignoredStockCodes = dependenciesIgnoredStockCodes(cache.ListStocks(), stock.ItemQuantities(bankItems, characters))
 	}
-	if len(codes) > 0 {
-		codes = slices.DeleteFunc(codes, func(code string) bool {
-			return ignoredStockCodes[code]
-		})
-	}
 	return console.Auto(dependencyTree(codes, quantities, !flags.Paths, flags.Level, ignoredStockCodes))
 }
 
@@ -155,11 +150,8 @@ func dependencyTree(codes []string, quantities map[string]int, expand bool, incl
 			continue
 		}
 		for _, path := range paths {
-			for index, pathCode := range path {
-				if ignoredStockCodes[pathCode] {
-					path = path[:index]
-					break
-				}
+			if len(path) > 0 && ignoredStockCodes[path[len(path)-1]] && len(products[path[len(path)-1]]) == 0 {
+				path = path[:len(path)-1]
 			}
 			addDependencyPath(result, path, quantities, levels)
 		}
@@ -222,7 +214,7 @@ func dependencyProducts(code string, products map[string][]string, quantities ma
 		result["_level"] = levels[code]
 	}
 	for _, product := range products[code] {
-		if ignoredStockCodes[product] || ancestors[product] {
+		if ancestors[product] || (ignoredStockCodes[product] && len(products[product]) == 0) {
 			continue
 		}
 		result[product] = dependencyProducts(product, products, quantities, levels, ignoredStockCodes, ancestors)
