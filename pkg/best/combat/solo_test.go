@@ -1,0 +1,200 @@
+package combat
+
+import (
+	"errors"
+	"math/rand"
+	"testing"
+
+	"github.com/br-lemes/golem/pkg/account"
+	"github.com/br-lemes/golem/pkg/cache"
+	"github.com/br-lemes/golem/pkg/catalog"
+	"github.com/br-lemes/golem/pkg/config"
+	groupfight "github.com/br-lemes/golem/pkg/fight/group"
+	"github.com/br-lemes/golem/pkg/schemas"
+)
+
+func TestFindFightByNameUsesAccount(t *testing.T) {
+	originalCharacters, originalBank := account.Characters, account.BankItems
+	t.Cleanup(func() { account.Characters, account.BankItems = originalCharacters, originalBank })
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	account.Characters = func() ([]schemas.CharacterSchema, error) {
+		return []schemas.CharacterSchema{
+			{Name: "Alice", Level: 40, WeaponSlot: "mithril_sword"},
+			{Name: "alice", Level: 40, WeaponSlot: "iron_sword"},
+		}, nil
+	}
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return nil, nil
+	}
+	monster, ok := catalog.Monsters.Get("chicken")
+	if !ok {
+		t.Fatal("chicken not found")
+	}
+	result, err := FindFightByName("Alice", *monster, FightOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.FinalEquipment["weapon"] != "mithril_sword" {
+		t.Fatalf("equipment = %v", result.FinalEquipment)
+	}
+	result, err = FindFightByName("alice", *monster, FightOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.FinalEquipment["weapon"] != "iron_sword" {
+		t.Fatalf("equipment = %v", result.FinalEquipment)
+	}
+	_, err = FindFightByName("ALICE", *monster, FightOptions{})
+	if err == nil {
+		t.Fatal("expected error for different capitalization")
+	}
+	_, err = FindFightByName("other", *monster, FightOptions{})
+	if err == nil {
+		t.Fatal("expected error for character outside the account")
+	}
+}
+
+func TestFindFightAccountErrors(t *testing.T) {
+	originalCharacters, originalBank := account.Characters, account.BankItems
+	t.Cleanup(func() { account.Characters, account.BankItems = originalCharacters, originalBank })
+	failure := errors.New("account unavailable")
+	account.Characters = func() ([]schemas.CharacterSchema, error) { return nil, failure }
+	_, err := FindFightByName("Alice", schemas.MonsterSchema{}, FightOptions{})
+	if !errors.Is(err, failure) {
+		t.Fatalf("character error = %v", err)
+	}
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) { return nil, failure }
+	_, err = FindFightAtLevel(40, schemas.MonsterSchema{}, FightOptions{})
+	if !errors.Is(err, failure) {
+		t.Fatalf("bank error = %v", err)
+	}
+}
+
+func TestSimulationFighterPreservesUtilitySlots(t *testing.T) {
+	fighter := simulationFighter(40, map[string]string{
+		"weapon":   "mithril_sword",
+		"utility1": "health_boost_potion",
+		"utility2": "health_potion",
+	})
+	if fighter.UtilityCodes != ([2]string{
+		"health_boost_potion",
+		"health_potion",
+	}) {
+		t.Fatalf("utility codes = %v", fighter.UtilityCodes)
+	}
+	if fighter.UtilityQuantities != [2]int{100, 100} || len(fighter.Boosts) == 0 || len(fighter.Utilities) == 0 {
+		t.Fatalf("fighter utilities = %+v", fighter)
+	}
+}
+
+func TestSimulationUtilityConsumption(t *testing.T) {
+	monster := schemas.MonsterSchema{Code: "test", Level: 1, Hp: 10}
+	slots := map[string]string{
+		"weapon":   "mithril_sword",
+		"utility1": "health_boost_potion",
+		"utility2": "health_potion",
+	}
+	got := simulationUtilityConsumption(40, slots, monster)
+	if got["health_boost_potion"] != 1 || got["health_potion"] != 0 || len(got) != 2 {
+		t.Fatalf("consumption = %v", got)
+	}
+	if simulationUtilityConsumption(40, map[string]string{
+		"weapon": "mithril_sword",
+	}, monster) != nil {
+		t.Fatal("expected no consumption without utilities")
+	}
+}
+
+func TestFindFightReportsForcedUtilityConsumption(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	monster, ok := catalog.Monsters.Get("chicken")
+	if !ok {
+		t.Fatal("chicken not found")
+	}
+	available := map[string]int{"mithril_sword": 1, "health_boost_potion": 1}
+	result, err := FindFightWithAvailable(schemas.CharacterSchema{Level: 40}, *monster, available, FightOptions{
+		Use: []string{"health_boost_potion"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.AverageUtilityConsumption["health_boost_potion"] != 1 {
+		t.Fatalf("consumption = %v", result.AverageUtilityConsumption)
+	}
+	if result.Validation != 100 {
+		t.Fatalf("validation winrate = %v", result.Validation)
+	}
+}
+
+func TestValidateSimulationLoadoutUsesIndependentSeed(t *testing.T) {
+	monster := schemas.MonsterSchema{
+		Code:           "test",
+		Level:          10,
+		Hp:             300,
+		AttackFire:     25,
+		CriticalStrike: 40,
+	}
+	slots := map[string]string{"weapon": "mithril_sword"}
+	fighter := simulationFighter(10, slots)
+	expected := groupfight.SimulateMany([]groupfight.Fighter{fighter}, groupfight.MonsterFromSchema(monster), groupfight.SimulationOptions{
+		Iterations: validationIterations,
+		RNG:        rand.New(rand.NewSource(2)).Float64,
+		SkipLogs:   true,
+	})
+	got := validateSimulationLoadout(10, slots, monster)
+	if got != expected.Winrate {
+		t.Fatalf("validation winrate = %v, want %v", got, expected.Winrate)
+	}
+}
+
+func BenchmarkValidateSimulationLoadout(b *testing.B) {
+	monster, ok := catalog.Monsters.Get("owlbear")
+	if !ok {
+		b.Fatal("owlbear not found")
+	}
+	slots := map[string]string{
+		"weapon":   "sanguine_edge_of_rosen",
+		"utility1": "health_boost_potion",
+	}
+	for b.Loop() {
+		validateSimulationLoadout(40, slots, *monster)
+	}
+}
+
+func TestEvaluateUsesGroupSimulationAndPersistentCache(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	character := schemas.CharacterSchema{Level: 10}
+	monster := schemas.MonsterSchema{Code: "test", Level: 10, Hp: 100}
+	slots := map[string]string{"weapon": "mithril_sword"}
+	fighter := simulationFighter(character.Level, slots)
+	summary := groupfight.SimulateMany([]groupfight.Fighter{fighter}, groupfight.MonsterFromSchema(monster), groupfight.SimulationOptions{
+		Iterations: 10,
+		RNG:        rand.New(rand.NewSource(1)).Float64,
+		SkipLogs:   true,
+	})
+	want, err := groupfight.SoloPerformance(fighter, monster, summary.Results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := evaluateSimulationLoadoutIterations(character, monster, slots, 10)
+	if got.Winrate != summary.Winrate || got.CycleCost != float32(want.Cycle.AverageCycle) || got.XP != want.XP {
+		t.Fatalf("evaluation = %+v, group performance = %+v", got, want)
+	}
+	ResetSimulationCache()
+	cached := evaluateSimulationLoadoutIterations(character, monster, slots, 10)
+	if cached.Winrate != got.Winrate || cached.CycleCost != got.CycleCost || cached.XP != got.XP {
+		t.Fatalf("persistent cache = %+v, original = %+v", cached, got)
+	}
+}

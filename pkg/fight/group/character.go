@@ -62,6 +62,12 @@ func FighterFromFakeCharacter(index int, character schemas.FakeCharacterSchema) 
 		}
 	}
 	fighter := FighterFromLoadout(name, level, items)
+	if character.Utility1Slot != nil {
+		fighter.UtilityCodes[0] = *character.Utility1Slot
+	}
+	if character.Utility2Slot != nil {
+		fighter.UtilityCodes[1] = *character.Utility2Slot
+	}
 	if character.Utility1SlotQuantity != nil {
 		fighter.UtilityQuantities[0] = *character.Utility1SlotQuantity
 	}

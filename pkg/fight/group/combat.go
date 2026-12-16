@@ -47,6 +47,7 @@ type Fighter struct {
 	Stats             Stats
 	Utilities         []Utility
 	Boosts            []Boost
+	UtilityCodes      [2]string
 	UtilityQuantities [2]int
 }
 
@@ -135,6 +136,7 @@ type Result struct {
 	Turns             int
 	Logs              []string
 	FinalHP           []float64
+	MaxHP             []float64
 	UtilityQuantities [][2]int
 }
 
@@ -286,9 +288,11 @@ func (combat *Combat) runReplay(maxTurns int, logs []string) Result {
 
 func (combat *Combat) finishResult(turns, maxTurns int, logs []string) Result {
 	finalHP := make([]float64, len(combat.Players))
+	maxHP := make([]float64, len(combat.Players))
 	quantities := make([][2]int, len(combat.Players))
 	for i, player := range combat.Players {
 		finalHP[i] = player.HP
+		maxHP[i] = player.MaxHP
 		quantities[i] = player.Fighter.UtilityQuantities
 	}
 	win := combat.won(turns, maxTurns)
@@ -298,6 +302,7 @@ func (combat *Combat) finishResult(turns, maxTurns int, logs []string) Result {
 		Turns:             turns,
 		Logs:              logs,
 		FinalHP:           finalHP,
+		MaxHP:             maxHP,
 		UtilityQuantities: quantities,
 	}
 }

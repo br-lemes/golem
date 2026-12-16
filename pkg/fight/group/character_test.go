@@ -73,6 +73,12 @@ func TestUtilityQuantitiesPreserveSlotsAndConsumeBoostOnce(t *testing.T) {
 		Utility2SlotQuantity: &potionQuantity,
 	}
 	fighter := FighterFromFakeCharacter(0, character)
+	if fighter.UtilityCodes != ([2]string{
+		"enhanced_boost_potion",
+		"health_potion",
+	}) {
+		t.Fatalf("utility codes = %v", fighter.UtilityCodes)
+	}
 	monster := Monster{Stats: Stats{HP: 1000}, HP: 1000, MaxHP: 1000}
 	combat := NewCombat([]Fighter{fighter}, monster, func() float64 { return 0.99 })
 	combat.Players[0].HP = 169
