@@ -115,6 +115,7 @@ type Combat struct {
 	Players           []Player
 	Monster           Monster
 	RNG               RNG
+	SkipLogs          bool
 	CriticalSequence  []bool
 	CriticalDecisions []CriticalDecision
 	TargetDecisions   []int
@@ -590,7 +591,9 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 		if combat.Monster.HP < 0 {
 			combat.Monster.HP = 0
 		}
-		logs = append(logs, combat.attackLog(index, turn, hit, absorbed))
+		if !combat.SkipLogs {
+			logs = append(logs, combat.attackLog(index, turn, hit, absorbed))
+		}
 		if absorbed > 0 {
 			logs = append(logs, combat.barrierLog(turn, absorbed))
 			if combat.Monster.Barrier <= 0 {
@@ -853,7 +856,9 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		if player.HP <= 0 {
 			player.HP = 0
 		}
-		logs = append(logs, combat.monsterLog(index, turn, hit))
+		if !combat.SkipLogs {
+			logs = append(logs, combat.monsterLog(index, turn, hit))
+		}
 	}
 	if len(hits) > 0 && hits[0].Critical && combat.Monster.Stats.Lifesteal > 0 {
 		heal := int(math.Round(float64(totalDamage) * float64(combat.Monster.Stats.Lifesteal) / 100))

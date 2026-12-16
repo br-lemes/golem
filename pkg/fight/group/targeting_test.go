@@ -39,8 +39,8 @@ func TestTargetTieBreakers(t *testing.T) {
 	}
 	combat.RNG = func() float64 { return 0.99 }
 	got = combat.SelectTarget()
-	if got != 0 {
-		t.Fatalf("lowest HP tie target = %d, want first tied character 0", got)
+	if got != 1 {
+		t.Fatalf("lowest HP tie target = %d, want randomly selected character 1", got)
 	}
 }
 

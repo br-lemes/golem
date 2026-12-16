@@ -119,5 +119,8 @@ func (combat *Combat) SelectTarget() int {
 			tied = append(tied, i)
 		}
 	}
-	return tied[0]
+	if len(tied) == 1 {
+		return tied[0]
+	}
+	return tied[min(int(combat.RNG()*float64(len(tied))), len(tied)-1)]
 }

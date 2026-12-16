@@ -5,6 +5,7 @@ const MaxTurns = 100
 type SimulationOptions struct {
 	Iterations int
 	RNG        RNG
+	SkipLogs   bool
 }
 
 type Summary struct {
@@ -26,7 +27,11 @@ func SimulateMany(fighters []Fighter, monster Monster, options SimulationOptions
 	summary := Summary{Results: make([]Result, 0, options.Iterations)}
 	for range options.Iterations {
 		combat := NewCombat(fighters, monster, options.RNG)
+		combat.SkipLogs = options.SkipLogs
 		result := combat.Run(MaxTurns)
+		if options.SkipLogs {
+			result.Logs = nil
+		}
 		summary.Results = append(summary.Results, result)
 		if result.Win {
 			summary.Wins++
