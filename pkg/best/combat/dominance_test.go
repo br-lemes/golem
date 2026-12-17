@@ -135,3 +135,90 @@ func TestPruneSoloItemLevelsExceptions(t *testing.T) {
 		t.Fatal("non-exempt item below threshold was retained")
 	}
 }
+
+func TestNonDominatedPartySharedQuantities(t *testing.T) {
+	characters := []schemas.CharacterSchema{
+		{Level: 50},
+		{Level: 50},
+		{Level: 50},
+	}
+	tests := []struct {
+		name       string
+		itemType   string
+		quantities []int
+		keep       bool
+	}{
+		{"two helmets for three characters", "helmet", []int{2}, true},
+		{"three helmets for three characters", "helmet", []int{3}, false},
+		{"five rings for six slots", "ring", []int{5}, true},
+		{"six rings for six slots", "ring", []int{6}, false},
+		{"two artifact codes", "artifact", []int{9, 9}, true},
+		{"three artifact codes", "artifact", []int{3, 3, 3}, false},
+		{"insufficient artifact quantities", "artifact", []int{3, 3, 2}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			items := []schemas.ItemSchema{dominanceItem("inferior", test.itemType, 1)}
+			available := map[string]int{"inferior": 1}
+			for i, quantity := range test.quantities {
+				code := string(rune('a' + i))
+				items = append(items, dominanceItem(code, test.itemType, 2))
+				available[code] = quantity
+			}
+			got := nonDominatedParty(items, characters, available, FightOptions{})
+			found := slices.ContainsFunc(got, func(item schemas.ItemSchema) bool {
+				return item.Code == "inferior"
+			})
+			if found != test.keep {
+				t.Fatalf("inferior retained = %t, want %t", found, test.keep)
+			}
+		})
+	}
+}
+
+func TestNonDominatedPartyAdeptAndExplicitItems(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 50}, {Level: 50}}
+	items := []schemas.ItemSchema{
+		dominanceItem("inferior", "ring", 1),
+		dominanceItem("ring_of_the_adept", "ring", 2),
+		dominanceItem("utility_low", "utility", 1),
+		dominanceItem("utility_high", "utility", 2),
+	}
+	available := map[string]int{
+		"inferior":          1,
+		"ring_of_the_adept": 4,
+		"utility_low":       1,
+		"utility_high":      1,
+	}
+	got := nonDominatedParty(items, characters, available, FightOptions{})
+	if len(got) != len(items) {
+		t.Fatalf("adept limit or utility preservation: %v", got)
+	}
+	got = nonDominatedParty(items, characters, available, FightOptions{
+		AdeptRing: true,
+	})
+	if len(got) != len(items)-1 {
+		t.Fatalf("duplicate adept allowed: %v", got)
+	}
+	got = nonDominatedParty(items, characters, available, FightOptions{
+		AdeptRing: true,
+		With:      []string{"inferior"},
+	})
+	if len(got) != len(items) {
+		t.Fatalf("explicit item not preserved: %v", got)
+	}
+}
+
+func TestNonDominatedPartyRespectsCharacterLevels(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 50}}
+	inferior := dominanceItem("inferior", "helmet", 1)
+	superior := dominanceItem("superior", "helmet", 2)
+	superior.Level = 45
+	got := nonDominatedParty([]schemas.ItemSchema{inferior, superior}, characters, map[string]int{
+		"inferior": 1,
+		"superior": 2,
+	}, FightOptions{})
+	if !slices.ContainsFunc(got, func(item schemas.ItemSchema) bool { return item.Code == "inferior" }) {
+		t.Fatal("superior item unavailable to one character")
+	}
+}

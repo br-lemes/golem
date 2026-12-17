@@ -63,3 +63,76 @@ func nonDominatedSolo(items []schemas.ItemSchema, character schemas.CharacterSch
 	}
 	return result
 }
+
+func nonDominatedParty(items []schemas.ItemSchema, characters []schemas.CharacterSchema, available map[string]int, options FightOptions) []schemas.ItemSchema {
+	result := make([]schemas.ItemSchema, 0, len(items))
+	for _, item := range items {
+		if item.Type == "utility" {
+			result = append(result, item)
+			continue
+		}
+		eligible := make([]schemas.CharacterSchema, 0, len(characters))
+		for _, character := range characters {
+			if partyItemAllowed(character, item, options) {
+				eligible = append(eligible, character)
+			}
+		}
+		if len(eligible) == 0 {
+			result = append(result, item)
+			continue
+		}
+		slots := 1
+		switch item.Type {
+		case "ring":
+			slots = 2
+		case "artifact":
+			slots = 3
+		}
+		required := slots * len(eligible)
+		replacements := 0
+		for _, other := range items {
+			if other.Code == item.Code {
+				continue
+			}
+			canReplace := true
+			for _, character := range eligible {
+				if !partyItemAllowed(character, other, options) || !surplus.CanReplace(other, item, character) {
+					canReplace = false
+					break
+				}
+			}
+			if !canReplace {
+				continue
+			}
+			count := max(0, available[other.Code])
+			if item.Type == "artifact" {
+				count = min(count, len(eligible))
+			}
+			if other.Code == "ring_of_the_adept" && !options.AdeptRing {
+				limit := 0
+				for _, character := range eligible {
+					limit += adeptRingLimit(character)
+				}
+				count = min(count, limit)
+			}
+			replacements += count
+			if replacements >= required {
+				break
+			}
+		}
+		if replacements < required {
+			result = append(result, item)
+		}
+	}
+	return ensureFightCandidates(result, items, options)
+}
+
+func partyItemAllowed(character schemas.CharacterSchema, item schemas.ItemSchema, options FightOptions) bool {
+	if !CanEquip(character, item) {
+		return false
+	}
+	if !options.LevelPruning {
+		return true
+	}
+	return len(pruneSoloItemLevels([]schemas.ItemSchema{item}, character.Level, options)) > 0
+}

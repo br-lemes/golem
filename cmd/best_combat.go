@@ -124,7 +124,12 @@ func bestCombatValidate(monster string, names []string, levels []int) ([]schemas
 		available[character.Name] = character
 	}
 	selected := make([]schemas.CharacterSchema, 0, len(names))
+	seen := make(map[string]bool, len(names))
 	for _, name := range names {
+		if seen[name] {
+			return nil, fmt.Errorf("duplicate character: %s", name)
+		}
+		seen[name] = true
 		character, found := available[name]
 		if !found {
 			return nil, fmt.Errorf("character %q not found in account", name)
@@ -136,9 +141,6 @@ func bestCombatValidate(monster string, names []string, levels []int) ([]schemas
 
 func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulated bool, flags bestCombatFlags) error {
 	_, boss := catalog.Bosses.Get(monster)
-	if boss {
-		return fmt.Errorf("not implemented")
-	}
 	monsterData, _ := catalog.Monsters.Get(monster)
 	options := combat.FightOptions{
 		All:          flags.All,
@@ -147,6 +149,16 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 		Without:      flags.Without,
 		With:         flags.With,
 		Use:          flags.Use,
+	}
+	if boss {
+		if flags.Loadout {
+			return fmt.Errorf("--loadout is not supported for groups")
+		}
+		result, err := combat.FindTeam(characters, *monsterData, options)
+		if err != nil {
+			return err
+		}
+		return console.Auto(result)
 	}
 	var result combat.Result
 	var err error
