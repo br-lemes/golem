@@ -80,6 +80,37 @@ func TestSoloCycle(t *testing.T) {
 	}
 }
 
+func TestTeamCycleWaitsForSlowestRecovery(t *testing.T) {
+	fighters := []Fighter{
+		{Stats: Stats{HP: 100, Haste: 10}},
+		{Stats: Stats{HP: 200, Haste: 20}},
+		{Stats: Stats{HP: 100}},
+	}
+	results := []Result{
+		{Win: true, Turns: 10, FinalHP: []float64{50, 0, 150}},
+		{Win: true, Turns: 1, FinalHP: []float64{100, 200, 100}},
+		{Win: false, Turns: 30, FinalHP: []float64{0, 0, 0}},
+	}
+	got, err := TeamCycle(fighters, results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Wins != 2 || got.AverageFightCooldown != 11.5 || got.AverageRestCooldown != 50 || got.AverageCycle != 61.5 {
+		t.Fatalf("team cycle = %+v", got)
+	}
+}
+
+func TestTeamCycleRejectsInvalidInput(t *testing.T) {
+	_, err := TeamCycle(nil, nil)
+	if err == nil {
+		t.Fatal("expected error for empty team")
+	}
+	_, err = TeamCycle([]Fighter{{Stats: Stats{HP: 100}}}, []Result{{Win: true}})
+	if err == nil {
+		t.Fatal("expected error for missing character result")
+	}
+}
+
 func mustSoloCycle(t *testing.T, fighter Fighter, results []Result) SoloCycleMetrics {
 	t.Helper()
 	metrics, err := SoloCycle(fighter, results)

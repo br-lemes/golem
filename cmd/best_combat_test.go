@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/account"
+	"github.com/br-lemes/golem/pkg/best/combat"
 	"github.com/br-lemes/golem/pkg/cache"
 	"github.com/br-lemes/golem/pkg/config"
 	"github.com/br-lemes/golem/pkg/schemas"
@@ -54,6 +55,37 @@ func TestBestCombatCommand(t *testing.T) {
 	err = bestCombatCmd.RunE(bestCombatCmd, []string{"not_a_monster", "one"})
 	if err == nil || !strings.Contains(err.Error(), "invalid monster") {
 		t.Fatalf("expected invalid monster error, got %v", err)
+	}
+}
+
+func TestBestCombatTeamLoadout(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 35}}
+	result := combat.TeamResult{
+		Characters: []combat.TeamMember{
+			{
+				Equipment: map[string]string{"weapon": "mithril_sword"},
+				Utilities: map[string]string{"utility2": "health_potion"},
+			},
+			{
+				Equipment: map[string]string{"rune": "healing_aura_rune"},
+			},
+		},
+	}
+	got := bestCombatTeamLoadout(characters, result)
+	if len(got) != 2 || got[0].Level != 40 || got[1].Level != 35 {
+		t.Fatalf("loadout = %+v", got)
+	}
+	if got[0].WeaponSlot == nil || *got[0].WeaponSlot != "mithril_sword" {
+		t.Fatalf("weapon = %v", got[0].WeaponSlot)
+	}
+	if got[0].Utility2Slot == nil || *got[0].Utility2Slot != "health_potion" {
+		t.Fatalf("utility = %v", got[0].Utility2Slot)
+	}
+	if got[0].Utility2SlotQuantity == nil || *got[0].Utility2SlotQuantity != 100 {
+		t.Fatalf("utility quantity = %v", got[0].Utility2SlotQuantity)
+	}
+	if got[1].RuneSlot == nil || *got[1].RuneSlot != "healing_aura_rune" {
+		t.Fatalf("rune = %v", got[1].RuneSlot)
 	}
 }
 

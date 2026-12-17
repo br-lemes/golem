@@ -151,12 +151,15 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 		Use:          flags.Use,
 	}
 	if boss {
-		if flags.Loadout {
-			return fmt.Errorf("--loadout is not supported for groups")
-		}
 		result, err := combat.FindTeam(characters, *monsterData, options)
 		if err != nil {
 			return err
+		}
+		if flags.Loadout {
+			if result.Winrate < 100 && !flags.AllowUnsafe {
+				return fmt.Errorf("cannot save loadout with simulated winrate %.2f%%; use --allow-unsafe to save it anyway", result.Winrate)
+			}
+			return console.Auto(bestCombatTeamLoadout(characters, result))
 		}
 		return console.Auto(result)
 	}
@@ -192,6 +195,25 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 		}
 	}
 	return console.Auto(result)
+}
+
+func bestCombatTeamLoadout(characters []schemas.CharacterSchema, result combat.TeamResult) []schemas.FakeCharacterSchema {
+	loadout := make([]schemas.FakeCharacterSchema, 0, len(characters))
+	for i, member := range result.Characters {
+		slots := make(map[string]string, len(member.Equipment)+len(member.Utilities))
+		for slot, code := range member.Equipment {
+			slots[slot] = code
+		}
+		for slot, code := range member.Utilities {
+			slots[slot] = code
+		}
+		character := bestFightLoadout(best.Result{
+			Level:          characters[i].Level,
+			FinalEquipment: slots,
+		})
+		loadout = append(loadout, character[0])
+	}
+	return loadout
 }
 
 func init() {

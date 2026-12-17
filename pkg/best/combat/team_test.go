@@ -1,6 +1,9 @@
 package combat
 
 import (
+	"encoding/json"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/account"
@@ -44,6 +47,68 @@ func TestFindTeamUsesSharedEquipment(t *testing.T) {
 	}
 }
 
+func TestTeamResultDiagnostics(t *testing.T) {
+	characters := []schemas.CharacterSchema{
+		{Name: "one", Level: 40, Wisdom: 20, Prospecting: 100},
+		{Name: "two", Level: 40},
+	}
+	monster := schemas.MonsterSchema{
+		Code:    "test",
+		Type:    "boss",
+		Level:   40,
+		Hp:      10,
+		MinGold: 10,
+		MaxGold: 30,
+	}
+	search := teamSearch{characters: characters, monster: monster}
+	loadouts := []map[string]string{
+		{"weapon": "mithril_sword"},
+		{"weapon": "mithril_sword"},
+	}
+	result, err := search.result(loadouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CycleCost != 5 || result.XP == nil || *result.XP != 83 {
+		t.Fatalf("team diagnostics: %+v", result)
+	}
+	if *result.Characters[0].XP != 42 || *result.Characters[1].XP != 41 {
+		t.Fatalf("individual XP: %+v", result.Characters)
+	}
+	if *result.GoldPerSecond != 8 || math.Abs(*result.ProspectingEfficiency-0.42) > 0.000001 {
+		t.Fatalf("team diagnostics: %+v", result)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"iterations"`) {
+		t.Fatalf("unexpected iterations field: %s", data)
+	}
+}
+
+func TestTeamResultOmitsUnverifiedRaidRewards(t *testing.T) {
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 40}, {Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "raid",
+			Type:  "raid_boss",
+			Level: 40,
+			Hp:    10,
+		},
+	}
+	result, err := search.result([]map[string]string{
+		{"weapon": "mithril_sword"},
+		{"weapon": "mithril_sword"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.XP != nil || result.XPPerSecond != nil || result.GoldPerSecond != nil || result.ProspectingEfficiency != nil {
+		t.Fatalf("unverified raid rewards: %+v", result)
+	}
+}
+
 func TestRoleSeedUsesSupportRunesWithinStock(t *testing.T) {
 	search := teamSearch{
 		characters: []schemas.CharacterSchema{
@@ -74,5 +139,43 @@ func TestBetterTeamDoesNotPreferFasterDefeat(t *testing.T) {
 	shorter.winrate = 100
 	if !betterTeam(shorter, longer) {
 		t.Fatal("winning teams should favor fewer turns")
+	}
+}
+
+func TestBetterTeamPrioritizesWinrateAndCycle(t *testing.T) {
+	reliable := teamScore{winrate: 100, cycle: 100, turns: 30}
+	fast := teamScore{winrate: 98, cycle: 50, turns: 20}
+	if !betterTeam(reliable, fast) {
+		t.Fatal("winrate must take priority over cycle")
+	}
+	fast.winrate = 100
+	fast.turns = 40
+	if !betterTeam(fast, reliable) || betterTeam(reliable, fast) {
+		t.Fatal("winning teams should prefer shorter cycles over fewer turns")
+	}
+}
+
+func TestTeamSearchCycleMatchesDiagnostics(t *testing.T) {
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 40}, {Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "test",
+			Type:  "boss",
+			Level: 40,
+			Hp:    10,
+		},
+		cache: make(map[string]teamScore),
+	}
+	loadouts := []map[string]string{
+		{"weapon": "mithril_sword"},
+		{"weapon": "mithril_sword"},
+	}
+	score := search.evaluate(loadouts, finalSimulationIterations)
+	result, err := search.result(loadouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if score.cycle != result.CycleCost || score.winrate != result.Winrate {
+		t.Fatalf("search score = %+v, result = %+v", score, result)
 	}
 }

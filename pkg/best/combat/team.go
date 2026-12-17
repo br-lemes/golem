@@ -3,6 +3,7 @@ package combat
 import (
 	"fmt"
 	"maps"
+	"math"
 	"math/rand"
 	"slices"
 	"sort"
@@ -14,12 +15,20 @@ import (
 )
 
 type TeamResult struct {
-	Winrate      float32      `json:"winrate"`
-	AverageTurns float32      `json:"average_turns"`
-	Validation   float32      `json:"validation"`
-	Safe         bool         `json:"safe"`
-	Iterations   int          `json:"iterations"`
-	Characters   []TeamMember `json:"characters"`
+	Winrate               float32      `json:"winrate"`
+	AverageTurns          float32      `json:"average_turns"`
+	AverageFinalHP        float32      `json:"average_final_hp"`
+	AverageFightCooldown  float64      `json:"average_fight_cooldown"`
+	EstimatedRestCooldown float64      `json:"estimated_rest_cooldown"`
+	CycleCost             float64      `json:"cycle_seconds"`
+	SurvivalSurplus       float64      `json:"survival_surplus"`
+	XP                    *int         `json:"xp"`
+	XPPerSecond           *float64     `json:"xp_per_second"`
+	GoldPerSecond         *float64     `json:"gold_per_second"`
+	ProspectingEfficiency *float64     `json:"prospecting_efficiency"`
+	Validation            float32      `json:"validation"`
+	Safe                  bool         `json:"safe"`
+	Characters            []TeamMember `json:"characters"`
 }
 
 type TeamMember struct {
@@ -28,6 +37,13 @@ type TeamMember struct {
 	Equipment                 map[string]string  `json:"equipment"`
 	Utilities                 map[string]string  `json:"utilities,omitempty"`
 	AverageUtilityConsumption map[string]float64 `json:"average_utility_consumption,omitempty"`
+	AverageFinalHP            float64            `json:"average_final_hp"`
+	Wisdom                    int                `json:"wisdom"`
+	Prospecting               int                `json:"prospecting"`
+	XP                        *int               `json:"xp"`
+	XPPerSecond               *float64           `json:"xp_per_second"`
+	GoldPerSecond             *float64           `json:"gold_per_second"`
+	ProspectingEfficiency     *float64           `json:"prospecting_efficiency"`
 	Defeats                   int                `json:"defeats"`
 }
 
@@ -41,6 +57,7 @@ type teamScore struct {
 	turns   float32
 	hp      float32
 	damage  float64
+	cycle   float64
 }
 
 func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (TeamResult, error) {
@@ -128,7 +145,7 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 		}
 		best = search.finalist(beam)
 	}
-	return search.result(best.loadouts), nil
+	return search.result(best.loadouts)
 }
 
 type teamSearch struct {
@@ -173,13 +190,19 @@ func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int)
 	}
 	summary := search.simulate(loadouts, iterations, 1, false)
 	metrics := group.Metrics(summary.Results)
+	fighters := search.fighters(loadouts)
+	cycle, err := group.TeamCycle(fighters, summary.Results)
+	if err != nil {
+		panic(fmt.Sprintf("invalid team simulation: %v", err))
+	}
 	score = teamScore{
 		winrate: summary.Winrate,
 		turns:   metrics.AverageTurns,
 		hp:      metrics.AverageFinalHP,
+		cycle:   cycle.AverageCycle,
 	}
 	target := group.MonsterFromSchema(search.monster)
-	for _, fighter := range search.fighters(loadouts) {
+	for _, fighter := range fighters {
 		score.damage += group.EffectiveDamage(fighter, target)
 	}
 	search.cache[key] = score
@@ -197,6 +220,9 @@ func betterTeam(left, right teamScore) bool {
 		if left.turns != right.turns {
 			return left.turns > right.turns
 		}
+	}
+	if left.winrate > 0 && left.cycle != right.cycle {
+		return left.cycle < right.cycle
 	}
 	if left.turns != right.turns {
 		return left.turns < right.turns
@@ -330,27 +356,86 @@ func (search *teamSearch) finalist(candidates []teamCandidate) teamCandidate {
 	return best
 }
 
-func (search *teamSearch) result(loadouts []map[string]string) TeamResult {
+func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, error) {
 	summary := search.simulate(loadouts, finalSimulationIterations, 1, false)
 	validation := search.simulate(loadouts, validationIterations, 2, false)
 	pessimistic := search.simulate(loadouts, finalSimulationIterations, 1, true)
 	fighters := search.fighters(loadouts)
 	metrics := group.PerCharacterMetrics(fighters, summary.Results)
+	finalHP := averagePostCombatHP(fighters, summary.Results)
+	cycle, err := group.TeamCycle(fighters, summary.Results)
+	if err != nil {
+		return TeamResult{}, err
+	}
 	result := TeamResult{
-		Winrate:      summary.Winrate,
-		AverageTurns: group.Metrics(summary.Results).AverageTurns,
-		Validation:   validation.Winrate,
-		Safe:         pessimistic.Winrate == 100,
-		Iterations:   finalSimulationIterations,
-		Characters:   make([]TeamMember, len(loadouts)),
+		Winrate:               summary.Winrate,
+		AverageTurns:          group.Metrics(summary.Results).AverageTurns,
+		AverageFightCooldown:  cycle.AverageFightCooldown,
+		EstimatedRestCooldown: cycle.AverageRestCooldown,
+		CycleCost:             cycle.AverageCycle,
+		Validation:            validation.Winrate,
+		Safe:                  pessimistic.Winrate == 100,
+		Characters:            make([]TeamMember, len(loadouts)),
+	}
+	for _, hp := range finalHP {
+		result.AverageFinalHP += float32(hp)
+	}
+	for _, fight := range summary.Results {
+		if !fight.Win {
+			continue
+		}
+		for i, fighter := range fighters {
+			hp := fight.FinalHP[i]
+			if hp <= 0 {
+				hp = 1
+			}
+			result.SurvivalSurplus += math.Min(hp, float64(fighter.Stats.HP)) / float64(fighter.Stats.HP)
+		}
+	}
+	if cycle.Wins > 0 {
+		result.SurvivalSurplus /= float64(cycle.Wins * len(fighters))
+	}
+	for i := range fighters {
+		wisdom, _ := simulationLoadoutMeta(search.characters[i], loadouts[i])
+		fighters[i].Stats.Wisdom = wisdom
+	}
+	regularRewards := search.monster.Type != "raid_boss"
+	if regularRewards {
+		result.XP = new(0)
+		result.XPPerSecond = new(0.0)
+		result.GoldPerSecond = new(0.0)
+		result.ProspectingEfficiency = new(0.0)
 	}
 	for i, loadout := range loadouts {
+		wisdom, prospecting := simulationLoadoutMeta(search.characters[i], loadout)
 		member := TeamMember{
-			Position:  i + 1,
-			Name:      search.characters[i].Name,
-			Equipment: make(map[string]string),
-			Utilities: make(map[string]string),
-			Defeats:   metrics[i].Defeats,
+			Position:       i + 1,
+			Name:           search.characters[i].Name,
+			Equipment:      make(map[string]string),
+			Utilities:      make(map[string]string),
+			Defeats:        metrics[i].Defeats,
+			AverageFinalHP: finalHP[i],
+			Wisdom:         wisdom,
+			Prospecting:    prospecting,
+		}
+		if regularRewards {
+			xp, err := group.CombatXP(fighters, i, search.monster)
+			if err != nil {
+				return TeamResult{}, err
+			}
+			member.XP = new(xp)
+			member.XPPerSecond = new(0.0)
+			member.GoldPerSecond = new(0.0)
+			member.ProspectingEfficiency = new(0.0)
+			*result.XP += xp
+			if cycle.Wins > 0 {
+				*member.XPPerSecond = float64(xp) / cycle.AverageCycle
+				*member.GoldPerSecond = (float64(search.monster.MinGold) + float64(search.monster.MaxGold)) / 2 / cycle.AverageCycle
+				*member.ProspectingEfficiency = (1 + float64(prospecting)/1000) / cycle.AverageCycle
+				*result.XPPerSecond += *member.XPPerSecond
+				*result.GoldPerSecond += *member.GoldPerSecond
+				*result.ProspectingEfficiency += *member.ProspectingEfficiency
+			}
 		}
 		for slot, code := range loadout {
 			if code == "" {
@@ -372,5 +457,5 @@ func (search *teamSearch) result(loadouts []map[string]string) TeamResult {
 		}
 		result.Characters[i] = member
 	}
-	return result
+	return result, nil
 }

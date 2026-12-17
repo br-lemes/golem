@@ -134,6 +134,42 @@ func TestFindFightReportsForcedUtilityConsumption(t *testing.T) {
 	}
 }
 
+func TestSoloProspectingEfficiency(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	character := schemas.CharacterSchema{Level: 40, Prospecting: 100}
+	monster := schemas.MonsterSchema{Code: "test_prospecting", Level: 1, Hp: 10}
+	result := evaluateSimulationLoadoutIterations(character, monster, map[string]string{
+		"weapon": "mithril_sword",
+	}, 10)
+	if result.CycleCost <= 0 {
+		t.Fatalf("cycle = %v", result.CycleCost)
+	}
+	expected := float32(1.1) / result.CycleCost
+	if result.ProspectingEfficiency != expected {
+		t.Fatalf("prospecting efficiency = %v, want %v", result.ProspectingEfficiency, expected)
+	}
+}
+
+func TestAvailableIncludesEquippedUtility(t *testing.T) {
+	originalBank := account.BankItems
+	t.Cleanup(func() { account.BankItems = originalBank })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) { return nil, nil }
+	character := schemas.CharacterSchema{
+		Level:                40,
+		WeaponSlot:           "mithril_sword",
+		Utility1Slot:         "health_boost_potion",
+		Utility1SlotQuantity: 1,
+	}
+	available, err := partyAvailable([]schemas.CharacterSchema{character})
+	if err != nil || available["health_boost_potion"] != 1 {
+		t.Fatalf("available = %v, error = %v", available, err)
+	}
+}
+
 func TestValidateSimulationLoadoutUsesIndependentSeed(t *testing.T) {
 	monster := schemas.MonsterSchema{
 		Code:           "test",

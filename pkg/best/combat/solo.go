@@ -21,7 +21,7 @@ import (
 
 // CACHE_VERSION / ACTION REQUIRED: increment when the fight optimizer or
 // simulation can produce different results for the same inputs.
-const bestFightSimulationCacheVersion = 6
+const bestFightSimulationCacheVersion = 10
 
 type Result struct {
 	Level                     int                `json:"-"`
@@ -112,21 +112,9 @@ type FightOptions struct {
 }
 
 func FindFightForCharacter(character schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (Result, error) {
-	available, err := bankAvailable()
+	available, err := partyAvailable([]schemas.CharacterSchema{character})
 	if err != nil {
 		return Result{}, err
-	}
-	if character.Inventory != nil {
-		for _, item := range *character.Inventory {
-			if item.Code != "" {
-				available[item.Code] += item.Quantity
-			}
-		}
-	}
-	for _, code := range characterSlots(character) {
-		if code != "" {
-			available[code]++
-		}
 	}
 	return FindFightWithAvailable(character, monster, available, options)
 }
@@ -1035,7 +1023,7 @@ func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, mons
 	result := Result{
 		Winrate:               summary.Winrate,
 		AverageTurns:          metrics.AverageTurns,
-		AverageFinalHP:        metrics.AverageFinalHP,
+		AverageFinalHP:        float32(averagePostCombatHP([]group.Fighter{fighter}, summary.Results)[0]),
 		AverageFightCooldown:  float32(performance.Cycle.AverageFightCooldown),
 		EstimatedRestCooldown: float32(performance.Cycle.AverageRestCooldown),
 		CycleCost:             cycleCost,
@@ -1049,7 +1037,7 @@ func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, mons
 	}
 	result.Wisdom, result.Prospecting = simulationLoadoutMeta(character, slots)
 	if cycleCost > 0 {
-		result.ProspectingEfficiency = (1 + float32(result.Prospecting)/100) / cycleCost
+		result.ProspectingEfficiency = (1 + float32(result.Prospecting)/1000) / cycleCost
 	}
 	result.ContextScore = simulationContextScore(character, monster, result.Wisdom, result.Prospecting)
 	cachedResult := cachedSimulationResult{

@@ -183,6 +183,51 @@ type SoloCycleMetrics struct {
 	AverageCycle         float64
 }
 
+func TeamCycle(fighters []Fighter, results []Result) (SoloCycleMetrics, error) {
+	// Rest is parallel; defeated members return at 1 HP.
+	var metrics SoloCycleMetrics
+	if len(fighters) == 0 {
+		return metrics, fmt.Errorf("team must contain a character")
+	}
+	haste := 0
+	for _, fighter := range fighters {
+		if fighter.Stats.HP <= 0 {
+			return metrics, fmt.Errorf("character maximum HP must be positive")
+		}
+		haste += fighter.Stats.Haste
+	}
+	averageHaste := math.Round(float64(haste) / float64(len(fighters)))
+	for index, result := range results {
+		if len(result.FinalHP) != len(fighters) {
+			return SoloCycleMetrics{}, fmt.Errorf("result %d does not match team", index)
+		}
+		if !result.Win {
+			continue
+		}
+		metrics.Wins++
+		metrics.AverageFightCooldown += math.Max(5, math.Round(float64(result.Turns*2)*(1-averageHaste/100)))
+		longestRest := 0.0
+		for i, fighter := range fighters {
+			hp := result.FinalHP[i]
+			if hp <= 0 {
+				hp = 1
+			}
+			maxHP := float64(fighter.Stats.HP)
+			missing := maxHP - math.Min(hp, maxHP)
+			if missing > 0 {
+				longestRest = math.Max(longestRest, math.Max(3, math.Ceil(missing/maxHP*100)))
+			}
+		}
+		metrics.AverageRestCooldown += longestRest
+	}
+	if metrics.Wins > 0 {
+		metrics.AverageFightCooldown /= float64(metrics.Wins)
+		metrics.AverageRestCooldown /= float64(metrics.Wins)
+		metrics.AverageCycle = metrics.AverageFightCooldown + metrics.AverageRestCooldown
+	}
+	return metrics, nil
+}
+
 func SoloCycle(fighter Fighter, results []Result) (SoloCycleMetrics, error) {
 	// Assume rest after every victory; exclude food, travel and replenishment.
 	var metrics SoloCycleMetrics
