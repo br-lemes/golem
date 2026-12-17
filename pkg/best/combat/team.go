@@ -64,8 +64,9 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 	if len(characters) < 2 || len(characters) > 3 {
 		return TeamResult{}, fmt.Errorf("team requires 2 or 3 characters")
 	}
-	if len(options.Use) > 0 {
-		return TeamResult{}, fmt.Errorf("--use is not supported for groups")
+	requirements, err := parseUseRequirements(characters, options)
+	if err != nil {
+		return TeamResult{}, err
 	}
 	available, err := partyAvailable(characters)
 	if err != nil {
@@ -83,6 +84,10 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 	}
 	for _, code := range options.Without {
 		delete(available, code)
+	}
+	plans, err := usePlans(characters, options, available, requirements)
+	if err != nil {
+		return TeamResult{}, err
 	}
 	items := make([]schemas.ItemSchema, 0, len(available))
 	for code, count := range available {
@@ -112,17 +117,37 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 		options:    options,
 		cache:      make(map[string]teamScore),
 	}
-	initial := make([]map[string]string, len(characters))
-	for i := range initial {
-		initial[i] = make(map[string]string)
+	var best teamCandidate
+	found := false
+	for _, plan := range plans {
+		candidate := search.findPlan(plan, choices)
+		if !found || betterTeam(candidate.score, best.score) {
+			best = candidate
+			found = true
+		}
 	}
-	beam := []teamCandidate{{loadouts: initial}}
+	return search.result(best.loadouts)
+}
+
+func (search *teamSearch) findPlan(plan []map[string]string, choices []map[string][]string) teamCandidate {
+	beam := []teamCandidate{{loadouts: copyTeamLoadouts(plan)}}
 	for _, slot := range simulationBestSlots {
-		for i := range characters {
+		for i := range search.characters {
+			if plan[i][slot] != "" {
+				continue
+			}
 			beam = search.expand(beam, i, slot, choices[i][slot])
 		}
 	}
-	seeds := search.roleSeeds(choices)
+	var seeds []teamCandidate
+	for _, seed := range search.roleSeeds(choices) {
+		for i := range plan {
+			maps.Copy(seed.loadouts[i], plan[i])
+		}
+		if partyLoadoutsAvailable(search.characters, seed.loadouts, search.available, search.options.AdeptRing) {
+			seeds = append(seeds, seed)
+		}
+	}
 	if len(seeds) > 0 {
 		bestSeed := seeds[0]
 		bestSeed.score = search.evaluate(bestSeed.loadouts, candidateSimulationIterations)
@@ -132,20 +157,23 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 				bestSeed = seed
 			}
 		}
-		beam = append(beam, search.refine(bestSeed, choices))
+		beam = append(beam, search.refine(bestSeed, choices, plan))
 	}
 	beam = append(beam, seeds...)
 	best := search.finalist(beam)
 	if best.score.winrate < 100 {
 		beam = []teamCandidate{best}
 		for _, slot := range simulationBestUtilitySlots {
-			for i := range characters {
+			for i := range search.characters {
+				if plan[i][slot] != "" {
+					continue
+				}
 				beam = search.expand(beam, i, slot, choices[i][slot])
 			}
 		}
 		best = search.finalist(beam)
 	}
-	return search.result(best.loadouts)
+	return best
 }
 
 type teamSearch struct {
@@ -321,10 +349,13 @@ func supportRune(options []string, available map[string]int, effect string) stri
 	return code
 }
 
-func (search *teamSearch) refine(candidate teamCandidate, choices []map[string][]string) teamCandidate {
+func (search *teamSearch) refine(candidate teamCandidate, choices []map[string][]string, fixed []map[string]string) teamCandidate {
 	for range 2 {
 		for i := range search.characters {
 			for _, slot := range simulationBestSlots {
+				if fixed[i][slot] != "" {
+					continue
+				}
 				best := candidate
 				for _, code := range choices[i][slot] {
 					loadouts := copyTeamLoadouts(candidate.loadouts)

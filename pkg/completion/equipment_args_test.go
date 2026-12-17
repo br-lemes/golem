@@ -1,6 +1,11 @@
 package completion
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
 
 func TestEquipmentArgsIncludesMultiSlotSuffixes(t *testing.T) {
 	args := equipmentArgs()
@@ -20,5 +25,28 @@ func TestEquipmentArgsIncludesMultiSlotSuffixes(t *testing.T) {
 	suggestions, _ := EquipmentArgs(1).Build()(nil, nil, "")
 	if len(suggestions) == 0 {
 		t.Fatal("equipment argument builder was not created")
+	}
+}
+
+func TestEquipmentList(t *testing.T) {
+	suggestions, directive := EquipmentList(nil, nil, "")
+	if directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Fatalf("directive = %v", directive)
+	}
+	for _, expected := range []string{
+		"iron_ring@1",
+		"iron_ring@2",
+		"iron_sword",
+	} {
+		if !slices.Contains(suggestions, expected) {
+			t.Errorf("missing suggestion %s", expected)
+		}
+	}
+	suggestions, _ = EquipmentList(nil, nil, "iron_ring@1,")
+	if slices.Contains(suggestions, "iron_ring@1,iron_ring@1") {
+		t.Fatal("duplicate slot suggestion")
+	}
+	if !slices.Contains(suggestions, "iron_ring@1,iron_ring@2") {
+		t.Fatal("missing second ring slot")
 	}
 }

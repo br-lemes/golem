@@ -121,7 +121,7 @@ func TestFindFightReportsForcedUtilityConsumption(t *testing.T) {
 	}
 	available := map[string]int{"mithril_sword": 1, "health_boost_potion": 1}
 	result, err := FindFightWithAvailable(schemas.CharacterSchema{Level: 40}, *monster, available, FightOptions{
-		Use: []string{"health_boost_potion"},
+		Use: []string{"health_boost_potion@1"},
 	})
 	if err != nil {
 		t.Fatal(err)

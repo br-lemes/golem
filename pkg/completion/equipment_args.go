@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/br-lemes/golem/pkg/catalog"
+	"github.com/spf13/cobra"
 )
 
 func equipmentArgs() []string {
@@ -28,4 +29,8 @@ func EquipmentArgs(count int) *CompletionBuilder {
 
 func (b *CompletionBuilder) EquipmentArgs(count int) *CompletionBuilder {
 	return b.Custom(count, equipmentArgs)
+}
+
+func EquipmentList(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	return UniqueList(equipmentArgs)(cmd, args, toComplete)
 }

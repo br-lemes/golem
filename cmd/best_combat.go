@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/br-lemes/golem/pkg/account"
@@ -10,6 +11,7 @@ import (
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/console"
+	"github.com/br-lemes/golem/pkg/parser"
 	"github.com/br-lemes/golem/pkg/schemas"
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
@@ -23,7 +25,7 @@ type bestCombatFlags struct {
 	Level                   []string `flag:"level" desc:"Fake character level (1-50); repeat for each character"`
 	LevelPruning            bool     `flag:"level-pruning" desc:"Exclude older equipment using an optional level threshold"`
 	Loadout                 bool     `flag:"loadout" desc:"Output the selected loadout in simulation file format"`
-	Use                     []string `flag:"use" desc:"Force using specific items in the selection"`
+	Use                     []string `flag:"use" desc:"Require item[@slot][=stock] for eligible characters"`
 	With                    []string `flag:"with" desc:"Include items in the selection, even if not owned"`
 	Without                 []string `flag:"without" desc:"Forbid items from the selection, even if owned"`
 }
@@ -57,10 +59,18 @@ Arguments:
 		if err != nil {
 			return err
 		}
+		items, err := parser.Items(flags.Use)
+		if err != nil {
+			return err
+		}
+		codes := make([]string, 0, len(items))
+		for _, item := range items {
+			codes = append(codes, item.Code)
+		}
 		err = bestFightValidateItems(bestFightFlags{
 			Without: flags.Without,
 			With:    flags.With,
-			Use:     flags.Use,
+			Use:     codes,
 		})
 		if err != nil {
 			return err
@@ -201,12 +211,8 @@ func bestCombatTeamLoadout(characters []schemas.CharacterSchema, result combat.T
 	loadout := make([]schemas.FakeCharacterSchema, 0, len(characters))
 	for i, member := range result.Characters {
 		slots := make(map[string]string, len(member.Equipment)+len(member.Utilities))
-		for slot, code := range member.Equipment {
-			slots[slot] = code
-		}
-		for slot, code := range member.Utilities {
-			slots[slot] = code
-		}
+		maps.Copy(slots, member.Equipment)
+		maps.Copy(slots, member.Utilities)
 		character := bestFightLoadout(best.Result{
 			Level:          characters[i].Level,
 			FinalEquipment: slots,
@@ -222,10 +228,14 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"without", "with", "use"} {
+	for _, name := range []string{"without", "with"} {
 		err = bestCombatCmd.RegisterFlagCompletionFunc(name, completion.UniqueList(catalog.Items().Equipments().Keys))
 		if err != nil {
 			panic(err)
 		}
+	}
+	err = bestCombatCmd.RegisterFlagCompletionFunc("use", completion.EquipmentList)
+	if err != nil {
+		panic(err)
 	}
 }
