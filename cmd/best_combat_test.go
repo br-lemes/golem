@@ -30,6 +30,9 @@ func TestBestCombatCommand(t *testing.T) {
 		"without",
 		"with",
 		"use",
+		"use1",
+		"use2",
+		"use3",
 		"loadout",
 		"allow-unsafe",
 	} {
@@ -55,6 +58,27 @@ func TestBestCombatCommand(t *testing.T) {
 	err = bestCombatCmd.RunE(bestCombatCmd, []string{"not_a_monster", "one"})
 	if err == nil || !strings.Contains(err.Error(), "invalid monster") {
 		t.Fatalf("expected invalid monster error, got %v", err)
+	}
+}
+
+func TestBestCombatValidateTargeted(t *testing.T) {
+	targeted := [][]string{{"iron_sword"}, nil, nil}
+	err := bestCombatValidateTargeted("chicken", 1, targeted)
+	if err == nil {
+		t.Fatal("expected solo rejection")
+	}
+	err = bestCombatValidateTargeted("lich", 2, targeted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targeted = [][]string{nil, nil, {"iron_sword"}}
+	err = bestCombatValidateTargeted("lich", 2, targeted)
+	if err == nil {
+		t.Fatal("expected missing third member rejection")
+	}
+	err = bestCombatValidateTargeted("lich", 3, targeted)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

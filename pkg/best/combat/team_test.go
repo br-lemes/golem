@@ -87,6 +87,33 @@ func TestTeamResultDiagnostics(t *testing.T) {
 	}
 }
 
+func TestTeamResultReportsThreat(t *testing.T) {
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 40}, {Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "threat_test",
+			Type:  "boss",
+			Level: 1,
+			Hp:    10,
+		},
+	}
+	loadouts := []map[string]string{
+		{"weapon": "mithril_sword", "ring1": "mithril_ring"},
+		{"weapon": "mithril_sword"},
+	}
+	result, err := search.result(loadouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fighters := search.fighters(loadouts)
+	if result.Characters[0].Threat != fighters[0].Stats.Threat || result.Characters[0].Threat == 0 {
+		t.Fatalf("first threat = %d", result.Characters[0].Threat)
+	}
+	if result.Characters[1].Threat != fighters[1].Stats.Threat {
+		t.Fatalf("second threat = %d", result.Characters[1].Threat)
+	}
+}
+
 func TestTeamResultOmitsUnverifiedRaidRewards(t *testing.T) {
 	search := teamSearch{
 		characters: []schemas.CharacterSchema{{Level: 40}, {Level: 40}},

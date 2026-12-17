@@ -103,12 +103,13 @@ type cachedSimulationResult struct {
 }
 
 type FightOptions struct {
-	All          bool
-	AdeptRing    bool
-	LevelPruning bool
-	Without      []string
-	With         []string
-	Use          []string
+	All            bool
+	AdeptRing      bool
+	LevelPruning   bool
+	Without        []string
+	With           []string
+	Use            []string
+	UseByCharacter [3][]string
 }
 
 func FindFightForCharacter(character schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (Result, error) {

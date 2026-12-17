@@ -26,6 +26,9 @@ type bestCombatFlags struct {
 	LevelPruning            bool     `flag:"level-pruning" desc:"Exclude older equipment using an optional level threshold"`
 	Loadout                 bool     `flag:"loadout" desc:"Output the selected loadout in simulation file format"`
 	Use                     []string `flag:"use" desc:"Require item[@slot][=stock] for eligible characters"`
+	Use1                    []string `flag:"use1" desc:"Require item[@slot][=stock] for the first group member"`
+	Use2                    []string `flag:"use2" desc:"Require item[@slot][=stock] for the second group member"`
+	Use3                    []string `flag:"use3" desc:"Require item[@slot][=stock] for the third group member"`
 	With                    []string `flag:"with" desc:"Include items in the selection, even if not owned"`
 	Without                 []string `flag:"without" desc:"Forbid items from the selection, even if owned"`
 }
@@ -59,7 +62,16 @@ Arguments:
 		if err != nil {
 			return err
 		}
-		items, err := parser.Items(flags.Use)
+		targeted := [][]string{flags.Use1, flags.Use2, flags.Use3}
+		err = bestCombatValidateTargeted(monster, len(characters), targeted)
+		if err != nil {
+			return err
+		}
+		use := append([]string{}, flags.Use...)
+		for _, values := range targeted {
+			use = append(use, values...)
+		}
+		items, err := parser.Items(use)
 		if err != nil {
 			return err
 		}
@@ -78,6 +90,16 @@ Arguments:
 		cmd.SilenceUsage = true
 		return bestCombatRun(monster, characters, len(levels) > 0, flags)
 	},
+}
+
+func bestCombatValidateTargeted(monster string, characters int, targeted [][]string) error {
+	_, boss := catalog.Bosses.Get(monster)
+	for i, values := range targeted {
+		if len(values) > 0 && (!boss || i >= characters) {
+			return fmt.Errorf("--use%d requires a boss group with that position", i+1)
+		}
+	}
+	return nil
 }
 
 func bestCombatLevels(values []string) ([]int, error) {
@@ -153,12 +175,13 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 	_, boss := catalog.Bosses.Get(monster)
 	monsterData, _ := catalog.Monsters.Get(monster)
 	options := combat.FightOptions{
-		All:          flags.All,
-		AdeptRing:    flags.AllowDuplicateAdeptRing,
-		LevelPruning: flags.LevelPruning,
-		Without:      flags.Without,
-		With:         flags.With,
-		Use:          flags.Use,
+		All:            flags.All,
+		AdeptRing:      flags.AllowDuplicateAdeptRing,
+		LevelPruning:   flags.LevelPruning,
+		Without:        flags.Without,
+		With:           flags.With,
+		Use:            flags.Use,
+		UseByCharacter: [3][]string{flags.Use1, flags.Use2, flags.Use3},
 	}
 	if boss {
 		result, err := combat.FindTeam(characters, *monsterData, options)
@@ -234,8 +257,10 @@ func init() {
 			panic(err)
 		}
 	}
-	err = bestCombatCmd.RegisterFlagCompletionFunc("use", completion.EquipmentList)
-	if err != nil {
-		panic(err)
+	for _, name := range []string{"use", "use1", "use2", "use3"} {
+		err = bestCombatCmd.RegisterFlagCompletionFunc(name, completion.EquipmentList)
+		if err != nil {
+			panic(err)
+		}
 	}
 }

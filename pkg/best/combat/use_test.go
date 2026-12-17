@@ -225,3 +225,141 @@ func TestUsePlansUtilityAppliesToEligibleCharacters(t *testing.T) {
 		t.Fatalf("plans = %v", plans)
 	}
 }
+
+func TestTargetedUseReservesStockBeforeGeneralUse(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 40}}
+	options := FightOptions{
+		Use:            []string{"iron_ring@1=1"},
+		UseByCharacter: [3][]string{nil, {"iron_ring@1"}},
+	}
+	requirements, err := parseUseRequirements(characters, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans, err := usePlans(characters, options, map[string]int{}, requirements)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans) != 1 || plans[0][0]["ring1"] != "" || plans[0][1]["ring1"] != "iron_ring" {
+		t.Fatalf("plans = %v", plans)
+	}
+}
+
+func TestTargetedAndGeneralUseShareUtilitySlot(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 40}}
+	options := FightOptions{
+		Use:            []string{"health_boost_potion@1"},
+		UseByCharacter: [3][]string{{"health_boost_potion@1"}},
+	}
+	requirements, err := parseUseRequirements(characters, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans, err := usePlans(characters, options, map[string]int{
+		"health_boost_potion": 1,
+	}, requirements)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, plan := range plans {
+		for _, member := range plan {
+			if member["utility1"] != "health_boost_potion" {
+				t.Fatalf("plan = %v", plan)
+			}
+		}
+	}
+}
+
+func TestTargetedUseRejectsInvalidRequests(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 35}}
+	tests := []FightOptions{
+		{
+			UseByCharacter: [3][]string{nil, nil, {"iron_ring@1"}},
+		},
+		{
+			UseByCharacter: [3][]string{nil, {"health_boost_potion@1"}},
+		},
+		{
+			Use:            []string{"iron_ring@1=1"},
+			UseByCharacter: [3][]string{{"iron_ring@1=2"}},
+		},
+		{
+			UseByCharacter: [3][]string{{"iron_ring@1"}},
+			Without:        []string{"iron_ring"},
+		},
+	}
+	for _, options := range tests {
+		_, err := parseUseRequirements(characters, options)
+		if err == nil {
+			t.Errorf("expected error for %+v", options)
+		}
+	}
+}
+
+func TestTargetedUseRejectsStockAndSlotConflicts(t *testing.T) {
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 40}}
+	tests := []FightOptions{
+		{
+			UseByCharacter: [3][]string{{"iron_ring@1=1"}, {"iron_ring@1"}},
+		},
+		{
+			UseByCharacter: [3][]string{{"iron_ring@1=1", "copper_ring@1=1"}},
+		},
+		{
+			Use:            []string{"iron_ring@1=2"},
+			UseByCharacter: [3][]string{{"copper_ring@1=1"}},
+		},
+	}
+	for _, options := range tests {
+		requirements, err := parseUseRequirements(characters, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = usePlans(characters, options, map[string]int{}, requirements)
+		if err == nil {
+			t.Errorf("expected conflict for %+v", options)
+		}
+	}
+}
+
+func TestFindTeamUsesDifferentTargetedUtilities(t *testing.T) {
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) { return nil, nil }
+	characters := []schemas.CharacterSchema{
+		{Level: 40},
+		{Level: 35},
+		{Level: 35},
+	}
+	monster := schemas.MonsterSchema{
+		Code:  "targeted_use",
+		Type:  "boss",
+		Level: 1,
+		Hp:    10,
+	}
+	options := FightOptions{
+		With: []string{
+			"health_boost_potion",
+			"health_splash_potion",
+			"health_potion",
+		},
+		UseByCharacter: [3][]string{
+			{"health_boost_potion@1"},
+			{"health_splash_potion@1"},
+			{"health_potion@1"},
+		},
+	}
+	result, err := FindTeam(characters, monster, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, code := range []string{
+		"health_boost_potion",
+		"health_splash_potion",
+		"health_potion",
+	} {
+		if result.Characters[i].Utilities["utility1"] != code {
+			t.Fatalf("character %d utilities = %v", i+1, result.Characters[i].Utilities)
+		}
+	}
+}

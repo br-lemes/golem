@@ -3,6 +3,7 @@ package combat
 import (
 	"fmt"
 	"maps"
+	"math/bits"
 	"slices"
 
 	"github.com/br-lemes/golem/pkg/catalog"
@@ -15,6 +16,7 @@ type useRequirement struct {
 	slot     string
 	quantity *int
 	eligible []bool
+	targeted bool
 }
 
 func matchesFixed(loadout, fixed map[string]string) bool {
@@ -70,7 +72,7 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 		}
 		independent := true
 		for otherIndex, other := range requirements {
-			if otherIndex != index && (other.code == requirement.code || other.slot == requirement.slot) {
+			if otherIndex != index && other.code == requirement.code {
 				independent = false
 				break
 			}
@@ -79,10 +81,10 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 			independent = false
 		}
 		for mask := 1; mask < 1<<len(characters); mask++ {
-			if mask & ^eligibleMask != 0 || (item.Type == "utility" && mask != eligibleMask) {
+			if mask & ^eligibleMask != 0 || ((item.Type == "utility" || requirement.targeted) && mask != eligibleMask) {
 				continue
 			}
-			if independent && available[requirement.code] >= len(characters) && mask != eligibleMask {
+			if independent && available[requirement.code] >= bits.OnesCount(uint(eligibleMask)) && mask != eligibleMask {
 				continue
 			}
 			valid := true
@@ -90,6 +92,9 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 			assigned := 0
 			for i := range characters {
 				if mask&(1<<i) == 0 {
+					continue
+				}
+				if loadouts[i][requirement.slot] == requirement.code {
 					continue
 				}
 				if loadouts[i][requirement.slot] != "" {
@@ -118,13 +123,30 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 }
 
 func parseUseRequirements(characters []schemas.CharacterSchema, options FightOptions) ([]useRequirement, error) {
-	items, err := parser.Items(options.Use)
-	if err != nil {
-		return nil, err
+	type useInput struct {
+		text   string
+		target int
 	}
-	requirements := make([]useRequirement, 0, len(items))
+	var inputs []useInput
+	for i, values := range options.UseByCharacter {
+		if len(values) > 0 && (len(characters) < 2 || i >= len(characters)) {
+			return nil, fmt.Errorf("--use%d requires a group with that position", i+1)
+		}
+		for _, value := range values {
+			inputs = append(inputs, useInput{text: value, target: i})
+		}
+	}
+	for _, value := range options.Use {
+		inputs = append(inputs, useInput{text: value, target: -1})
+	}
+	requirements := make([]useRequirement, 0, len(inputs))
 	quantities := make(map[string]bool)
-	for _, parsed := range items {
+	for _, input := range inputs {
+		items, err := parser.Items([]string{input.text})
+		if err != nil {
+			return nil, err
+		}
+		parsed := items[0]
 		item, _ := catalog.Items().Get(parsed.Code)
 		slots := fightItemSlots(*item)
 		if len(slots) == 0 {
@@ -160,9 +182,10 @@ func parseUseRequirements(characters []schemas.CharacterSchema, options FightOpt
 			slot:     equipment.Slot,
 			quantity: parsed.Quantity,
 			eligible: make([]bool, len(characters)),
+			targeted: input.target >= 0,
 		}
 		for i, character := range characters {
-			requirement.eligible[i] = CanEquip(character, *item)
+			requirement.eligible[i] = CanEquip(character, *item) && (input.target < 0 || input.target == i)
 		}
 		if !slices.Contains(requirement.eligible, true) {
 			return nil, fmt.Errorf("item cannot be equipped by any character: %s", parsed.Code)

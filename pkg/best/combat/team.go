@@ -38,6 +38,7 @@ type TeamMember struct {
 	Utilities                 map[string]string  `json:"utilities,omitempty"`
 	AverageUtilityConsumption map[string]float64 `json:"average_utility_consumption,omitempty"`
 	AverageFinalHP            float64            `json:"average_final_hp"`
+	Threat                    int                `json:"threat"`
 	Wisdom                    int                `json:"wisdom"`
 	Prospecting               int                `json:"prospecting"`
 	XP                        *int               `json:"xp"`
@@ -446,6 +447,7 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 			Utilities:      make(map[string]string),
 			Defeats:        metrics[i].Defeats,
 			AverageFinalHP: finalHP[i],
+			Threat:         fighters[i].Stats.Threat,
 			Wisdom:         wisdom,
 			Prospecting:    prospecting,
 		}
