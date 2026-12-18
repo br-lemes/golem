@@ -24,6 +24,11 @@
 				"currency": "malefic_shard"
 			},
 			{
+				"buy_price": 6,
+				"code": "new_year_star",
+				"currency": "star_fragment"
+			},
+			{
 				"buy_price": 20,
 				"code": "perfect_pearl",
 				"currency": "small_pearls"
@@ -42,6 +47,11 @@
 				"buy_price": 30,
 				"code": "sapphire_book",
 				"currency": "elemental_page"
+			},
+			{
+				"buy_price": 100,
+				"code": "star_fragment",
+				"currency": "star_dust"
 			},
 			{
 				"buy_price": 30,
@@ -287,6 +297,7 @@
 		"items": [
 			{ "buy_price": 50000, "code": "backpack", "currency": "gold" },
 			{ "code": "bandit_armor", "currency": "gold", "sell_price": 2000 },
+			{ "buy_price": 1, "code": "champagne", "currency": "star_dust" },
 			{
 				"code": "death_knight_sword",
 				"currency": "gold",

@@ -3,7 +3,7 @@
 	"info": {
 		"title": "Artifacts API",
 		"description": "Artifacts is an API-based MMO game where you can manage 5 characters to explore, fight, gather resources, craft items and much more.\n\nWebsite: https://artifactsmmo.com/\n\nDocumentation: https://docs.artifactsmmo.com/\n\nOpenAPI Spec: https://api.artifactsmmo.com/openapi.json",
-		"version": "9.0.0"
+		"version": "9.1.0"
 	},
 	"paths": {
 		"/": {
@@ -301,7 +301,7 @@
 			"get": {
 				"tags": ["My account"],
 				"summary": "Get Pending Items",
-				"description": "Retrieve all unclaimed pending items for your account.\n\nThese are items from various sources (achievements, grand exchange, events, etc.)\nthat can be claimed by any character on your account using /my/{name}/action/claim/{id}.",
+				"description": "Retrieve all unclaimed pending items for your account.\n\nThese are items from various sources (achievements, grand exchange, events, etc.)\nthat can be claimed by any character on your account using /my/{name}/action/claim_item/{id}.",
 				"operationId": "get_pending_items_my_pending_items_get",
 				"security": [
 					{
@@ -18630,6 +18630,10 @@
 						"type": "array",
 						"title": "Rate Limits",
 						"description": "Rate limits."
+					},
+					"community_event": {
+						"$ref": "#/components/schemas/CommunityEventSchema",
+						"nullable": true
 					}
 				},
 				"type": "object",
@@ -19278,8 +19282,64 @@
 				"required": ["data"],
 				"title": "CheckoutResponseWrapperSchema"
 			},
+			"CommunityEventSchema": {
+				"properties": {
+					"code": {
+						"type": "string",
+						"title": "Code"
+					},
+					"name": {
+						"type": "string",
+						"title": "Name"
+					},
+					"target": {
+						"type": "integer",
+						"minimum": 1.0,
+						"title": "Target",
+						"description": "Community goal in Star Fragments."
+					},
+					"progress": {
+						"type": "integer",
+						"minimum": 0.0,
+						"title": "Progress",
+						"description": "Total fragments bought from the merchant."
+					},
+					"contributors": {
+						"type": "integer",
+						"minimum": 0.0,
+						"title": "Contributors",
+						"description": "Distinct participating accounts."
+					},
+					"completed": {
+						"type": "boolean",
+						"title": "Completed"
+					},
+					"reward": {
+						"type": "string",
+						"title": "Reward",
+						"description": "Badge code."
+					}
+				},
+				"type": "object",
+				"required": [
+					"code",
+					"name",
+					"target",
+					"progress",
+					"contributors",
+					"completed",
+					"reward"
+				],
+				"title": "CommunityEventSchema"
+			},
 			"GemShopCatalogDataSchema": {
 				"properties": {
+					"new_year_pack_available": {
+						"type": "boolean",
+						"title": "New Year Pack Available",
+						"description": "Whether the $20 New Year pack with 2500 gems, Midnight and one Member Token is available.",
+						"default": false
+					},
 					"skins": {
 						"items": {
 							"$ref": "#/components/schemas/GemShopSkinCatalogItemSchema"
@@ -19685,7 +19745,7 @@
 				"properties": {
 					"quantity": {
 						"type": "integer",
-						"enum": [500, 1100, 2400, 6125, 12500],
+						"enum": [500, 1100, 2400, 2500, 6125, 12500],
 						"title": "Quantity",
 						"description": "Number of gems to purchase."
 					}

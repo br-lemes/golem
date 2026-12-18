@@ -1,15 +1,16 @@
-def without_451:
+def comparable:
   walk(
-    if type == "object" and has("responses") then
-      .responses |= del(.["451"])
+    if type == "object" then
+      del(.description)
+      | if has("responses") then .responses |= del(.["451"]) else . end
     else .
     end
   );
 
-.[0] as $standard_doc
-| .[1] as $sandbox_doc
-| ($standard_doc.paths | without_451) as $standard
-| ($sandbox_doc.paths | without_451) as $sandbox
+.[0] as $sandbox_doc
+| .[1] as $standard_doc
+| ($standard_doc.paths | comparable) as $standard
+| ($sandbox_doc.paths | comparable) as $sandbox
 | [
     ($standard | keys[]) as $path
     | select($sandbox | has($path))

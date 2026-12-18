@@ -112,8 +112,8 @@ func TestFindWeaponsReportsDamageRange(t *testing.T) {
 	if weapon.Min != 52 {
 		t.Fatalf("forest_whip min = %d, want 52", weapon.Min)
 	}
-	if weapon.Max != 104 {
-		t.Fatalf("forest_whip max = %d, want 104", weapon.Max)
+	if weapon.Max != 117 {
+		t.Fatalf("forest_whip max = %d, want 117", weapon.Max)
 	}
 }
 
@@ -146,24 +146,24 @@ func TestFindWeaponReportsCombinations(t *testing.T) {
 	if best.Damage != weapon.Max {
 		t.Fatalf("best damage = %d, want %d", best.Damage, weapon.Max)
 	}
-	if best.Damage != 104 {
-		t.Fatalf("best damage = %d, want 104", best.Damage)
+	if best.Damage != 117 {
+		t.Fatalf("best damage = %d, want 117; combination = %+v", best.Damage, best)
 	}
 	if best.Bonuses.Air != 95 {
 		t.Fatalf("best air = %d, want 95", best.Bonuses.Air)
 	}
-	if best.Critical != 5 {
-		t.Fatalf("best critical = %d, want 5", best.Critical)
+	if best.Critical != 13 {
+		t.Fatalf("best critical = %d, want 13; combination = %+v", best.Critical, best)
 	}
 	if len(best.Items) != 11 {
 		t.Fatalf("best items = %d, want 11", len(best.Items))
 	}
 	tradeOff := weapon.Combinations[len(weapon.Combinations)-1]
-	if tradeOff.Damage != 75 {
-		t.Fatalf("trade-off damage = %d, want 75", tradeOff.Damage)
+	if tradeOff.Damage != 88 {
+		t.Fatalf("trade-off damage = %d, want 88; combination = %+v", tradeOff.Damage, tradeOff)
 	}
-	if tradeOff.Critical != 11 {
-		t.Fatalf("trade-off critical = %d, want 11", tradeOff.Critical)
+	if tradeOff.Critical != 19 {
+		t.Fatalf("trade-off critical = %d, want 19; combination = %+v", tradeOff.Critical, tradeOff)
 	}
 	if len(tradeOff.Items) != 11 {
 		t.Fatalf("trade-off items = %d, want 11", len(tradeOff.Items))

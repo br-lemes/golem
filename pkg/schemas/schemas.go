@@ -497,6 +497,16 @@ type CombatSimulationResponseSchema struct {
 	Data CombatSimulationDataSchema `json:"data"`
 }
 
+type CommunityEventSchema struct {
+	Code         string `json:"code"`
+	Completed    bool   `json:"completed"`
+	Contributors int    `json:"contributors"`
+	Name         string `json:"name"`
+	Progress     int    `json:"progress"`
+	Reward       string `json:"reward"`
+	Target       int    `json:"target"`
+}
+
 type CompleteOfferingDataSchema struct {
 	Character      CharacterSchema        `json:"character"`
 	Cooldown       CooldownSchema         `json:"cooldown"`
@@ -841,10 +851,11 @@ type GETransactionSchema struct {
 }
 
 type GemShopCatalogDataSchema struct {
-	CustomDesigns []GemShopCustomDesignCatalogItemSchema `json:"custom_designs"`
-	Skins         []GemShopSkinCatalogItemSchema         `json:"skins"`
-	SpawnEvents   []GemShopSpawnEventCatalogItemSchema   `json:"spawn_events"`
-	Subscriptions []GemShopSubscriptionCatalogItemSchema `json:"subscriptions"`
+	CustomDesigns        []GemShopCustomDesignCatalogItemSchema `json:"custom_designs"`
+	NewYearPackAvailable *bool                                  `json:"new_year_pack_available,omitempty"`
+	Skins                []GemShopSkinCatalogItemSchema         `json:"skins"`
+	SpawnEvents          []GemShopSpawnEventCatalogItemSchema   `json:"spawn_events"`
+	Subscriptions        []GemShopSubscriptionCatalogItemSchema `json:"subscriptions"`
 }
 
 type GemShopCatalogResponseSchema struct {
@@ -1630,13 +1641,14 @@ type StatusResponseSchema struct {
 }
 
 type StatusSchema struct {
-	CharactersOnline int               `json:"characters_online"`
-	MaxLevel         int               `json:"max_level"`
-	MaxSkillLevel    int               `json:"max_skill_level"`
-	RateLimits       []RateLimitSchema `json:"rate_limits"`
-	Season           *SeasonSchema     `json:"season,omitempty"`
-	ServerTime       time.Time         `json:"server_time"`
-	Version          string            `json:"version"`
+	CharactersOnline int                   `json:"characters_online"`
+	CommunityEvent   *CommunityEventSchema `json:"community_event,omitempty"`
+	MaxLevel         int                   `json:"max_level"`
+	MaxSkillLevel    int                   `json:"max_skill_level"`
+	RateLimits       []RateLimitSchema     `json:"rate_limits"`
+	Season           *SeasonSchema         `json:"season,omitempty"`
+	ServerTime       time.Time             `json:"server_time"`
+	Version          string                `json:"version"`
 }
 
 type StatusSeasonRewardSchema struct {

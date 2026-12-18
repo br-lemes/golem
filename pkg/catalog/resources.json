@@ -14,6 +14,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 1,
@@ -40,6 +46,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 1,
@@ -84,6 +96,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1500
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 1,
@@ -98,6 +116,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 1,
@@ -142,6 +166,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1500
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 10,
@@ -157,7 +187,13 @@
 				"min_quantity": 1,
 				"rate": 1
 			},
-			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 }
+			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 },
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
+			}
 		],
 		"level": 10,
 		"name": "Spruce Tree",
@@ -189,6 +225,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 10,
@@ -228,6 +270,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1500
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 20,
@@ -254,6 +302,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 300
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 20,
@@ -269,7 +323,13 @@
 				"min_quantity": 1,
 				"rate": 1
 			},
-			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 }
+			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 },
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
+			}
 		],
 		"level": 20,
 		"name": "Birch Tree",
@@ -283,6 +343,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 20,
@@ -304,6 +370,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 300
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 30,
@@ -348,6 +420,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1250
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 30,
@@ -363,7 +441,13 @@
 				"min_quantity": 1,
 				"rate": 1
 			},
-			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 }
+			{ "code": "sap", "max_quantity": 1, "min_quantity": 1, "rate": 10 },
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
+			}
 		],
 		"level": 30,
 		"name": "Dead Tree",
@@ -383,6 +467,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 35,
@@ -403,6 +493,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 35,
@@ -429,6 +525,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 40,
@@ -443,6 +545,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 40,
@@ -487,6 +595,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1250
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 40,
@@ -507,6 +621,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 40,
@@ -521,6 +641,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 40,
@@ -547,6 +673,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1000
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 50,
@@ -567,6 +699,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 50,
@@ -581,6 +719,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 50,
@@ -601,6 +745,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 50,
@@ -615,6 +765,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 200
 			}
 		],
 		"level": 50,

@@ -25,6 +25,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 1000
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -59,6 +65,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -93,6 +105,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -116,7 +134,18 @@
 		"code": "sheep",
 		"critical_strike": 0,
 		"drops": [
-			{ "code": "wool", "max_quantity": 2, "min_quantity": 1, "rate": 12 }
+			{
+				"code": "wool",
+				"max_quantity": 2,
+				"min_quantity": 1,
+				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
+			}
 		],
 		"effects": [],
 		"hp": 120,
@@ -150,6 +179,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -184,6 +219,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -224,6 +265,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 8
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -258,6 +305,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 200
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -298,6 +351,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 200
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -332,6 +391,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -360,6 +425,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -412,6 +483,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -452,6 +529,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -486,6 +569,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 2
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -526,6 +615,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 200
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -566,6 +661,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 75
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -606,6 +707,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -652,6 +759,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 40
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -698,6 +811,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -744,6 +863,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -784,6 +909,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 2
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -812,6 +943,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 6
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -852,6 +989,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -898,6 +1041,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -938,6 +1087,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -978,6 +1133,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1012,6 +1173,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1052,6 +1219,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 600
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1098,6 +1271,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 40
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1132,6 +1311,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1160,6 +1345,12 @@
 				"max_quantity": 3,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1194,6 +1385,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1240,6 +1437,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 30
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1280,6 +1483,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1320,6 +1529,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1354,6 +1569,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1394,6 +1615,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1431,6 +1658,12 @@
 			},
 			{
 				"code": "enchanted_potion",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
+			},
+			{
+				"code": "star_dust",
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 100
@@ -1480,6 +1713,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 30
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1546,6 +1785,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1592,6 +1837,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1643,6 +1894,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 6
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1689,6 +1946,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 50
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1729,6 +1992,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1775,6 +2044,12 @@
 				"max_quantity": 3,
 				"min_quantity": 1,
 				"rate": 5
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1815,6 +2090,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 30
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1849,6 +2130,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 12
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1889,6 +2176,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -1946,6 +2239,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 20
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [],
@@ -1980,6 +2279,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2020,6 +2325,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 10
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2066,6 +2377,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 40
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2112,6 +2429,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 40
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2152,6 +2475,12 @@
 				"max_quantity": 1,
 				"min_quantity": 1,
 				"rate": 200
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2192,6 +2521,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 16
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
@@ -2269,6 +2604,12 @@
 				"max_quantity": 2,
 				"min_quantity": 1,
 				"rate": 5
+			},
+			{
+				"code": "star_dust",
+				"max_quantity": 1,
+				"min_quantity": 1,
+				"rate": 100
 			}
 		],
 		"effects": [
