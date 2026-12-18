@@ -137,6 +137,7 @@ type Result struct {
 	Logs              []string
 	FinalHP           []float64
 	MaxHP             []float64
+	MonsterFinalHP    float64
 	UtilityQuantities [][2]int
 }
 
@@ -303,6 +304,7 @@ func (combat *Combat) finishResult(turns, maxTurns int, logs []string) Result {
 		Logs:              logs,
 		FinalHP:           finalHP,
 		MaxHP:             maxHP,
+		MonsterFinalHP:    max(combat.Monster.HP, 0),
 		UtilityQuantities: quantities,
 	}
 }

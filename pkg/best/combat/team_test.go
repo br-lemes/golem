@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/account"
+	"github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
 
@@ -133,6 +134,22 @@ func TestTeamResultOmitsUnverifiedRaidRewards(t *testing.T) {
 	}
 	if result.XP != nil || result.XPPerSecond != nil || result.GoldPerSecond != nil || result.ProspectingEfficiency != nil {
 		t.Fatalf("unverified raid rewards: %+v", result)
+	}
+}
+
+func TestAverageRaidDamageOnlyWins(t *testing.T) {
+	results := []group.Result{
+		{Win: true, MonsterFinalHP: 70},
+		{Win: false, MonsterFinalHP: 10},
+		{Win: true, MonsterFinalHP: 50},
+	}
+	got := averageRaidDamage(100, results)
+	if got == nil || *got != 40 {
+		t.Fatalf("average raid damage = %v, want 40", got)
+	}
+	got = averageRaidDamage(100, results[1:2])
+	if got != nil {
+		t.Fatalf("average raid damage without wins = %v, want nil", *got)
 	}
 }
 

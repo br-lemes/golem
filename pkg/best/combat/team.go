@@ -18,6 +18,7 @@ type TeamResult struct {
 	Winrate               float32      `json:"winrate"`
 	AverageTurns          float32      `json:"average_turns"`
 	AverageFinalHP        float32      `json:"average_final_hp"`
+	AverageRaidDamage     *float64     `json:"average_raid_damage,omitempty"`
 	AverageFightCooldown  float64      `json:"average_fight_cooldown"`
 	EstimatedRestCooldown float64      `json:"estimated_rest_cooldown"`
 	CycleCost             float64      `json:"cycle_seconds"`
@@ -409,6 +410,9 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 		Safe:                  pessimistic.Winrate == 100,
 		Characters:            make([]TeamMember, len(loadouts)),
 	}
+	if search.monster.Type == "raid_boss" {
+		result.AverageRaidDamage = averageRaidDamage(float64(search.monster.Hp), summary.Results)
+	}
 	for _, hp := range finalHP {
 		result.AverageFinalHP += float32(hp)
 	}
@@ -491,4 +495,19 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 		result.Characters[i] = member
 	}
 	return result, nil
+}
+
+func averageRaidDamage(initialHP float64, results []group.Result) *float64 {
+	var damage float64
+	wins := 0
+	for _, result := range results {
+		if result.Win {
+			damage += initialHP - result.MonsterFinalHP
+			wins++
+		}
+	}
+	if wins == 0 {
+		return nil
+	}
+	return new(damage / float64(wins))
 }
