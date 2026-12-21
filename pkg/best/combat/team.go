@@ -55,11 +55,17 @@ type teamCandidate struct {
 }
 
 type teamScore struct {
-	winrate float32
-	turns   float32
-	hp      float32
-	damage  float64
-	cycle   float64
+	winrate         float32
+	turns           float32
+	hp              float32
+	damage          float64
+	progress        float64
+	raidDamage      float64
+	damageSurplus   float64
+	survivalSurplus float64
+	cycle           float64
+	uniqueThreat    bool
+	raid            bool
 }
 
 func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (TeamResult, error) {
@@ -132,6 +138,8 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 }
 
 func (search *teamSearch) findPlan(plan []map[string]string, choices []map[string][]string) teamCandidate {
+	search.weaponChoices = choices
+	search.weaponTarget = search.maxTeamWeapons(copyTeamLoadouts(plan), 0)
 	beam := []teamCandidate{{loadouts: copyTeamLoadouts(plan)}}
 	for _, slot := range simulationBestSlots {
 		for i := range search.characters {
@@ -146,6 +154,9 @@ func (search *teamSearch) findPlan(plan []map[string]string, choices []map[strin
 		for i := range plan {
 			maps.Copy(seed.loadouts[i], plan[i])
 		}
+		if teamWeaponCount(seed.loadouts) != search.weaponTarget {
+			continue
+		}
 		if partyLoadoutsAvailable(search.characters, seed.loadouts, search.available, search.options.AdeptRing) {
 			seeds = append(seeds, seed)
 		}
@@ -155,11 +166,22 @@ func (search *teamSearch) findPlan(plan []map[string]string, choices []map[strin
 		bestSeed.score = search.evaluate(bestSeed.loadouts, candidateSimulationIterations)
 		for _, seed := range seeds[1:] {
 			seed.score = search.evaluate(seed.loadouts, candidateSimulationIterations)
-			if betterTeam(seed.score, bestSeed.score) {
+			if betterTeamSearch(seed.score, bestSeed.score) {
 				bestSeed = seed
 			}
 		}
-		beam = append(beam, search.refine(bestSeed, choices, plan))
+		beam = append(beam, search.refine(bestSeed, choices, plan, betterTeamSearch))
+		if search.monster.Type != "raid_boss" {
+			originalSeed := seeds[0]
+			originalSeed.score = search.evaluate(originalSeed.loadouts, candidateSimulationIterations)
+			for _, seed := range seeds[1:] {
+				seed.score = search.evaluate(seed.loadouts, candidateSimulationIterations)
+				if betterOriginalTeam(seed.score, originalSeed.score) {
+					originalSeed = seed
+				}
+			}
+			beam = append(beam, search.refine(originalSeed, choices, plan, betterOriginalTeam))
+		}
 	}
 	beam = append(beam, seeds...)
 	best := search.finalist(beam)
@@ -174,16 +196,65 @@ func (search *teamSearch) findPlan(plan []map[string]string, choices []map[strin
 			}
 		}
 		best = search.finalist(beam)
+		refined := best
+		refined.score = search.evaluate(refined.loadouts, candidateSimulationIterations)
+		refined = search.refine(refined, choices, plan, betterTeamSearch)
+		best = search.finalist([]teamCandidate{best, refined})
 	}
 	return best
 }
 
 type teamSearch struct {
-	characters []schemas.CharacterSchema
-	monster    schemas.MonsterSchema
-	available  map[string]int
-	options    FightOptions
-	cache      map[string]teamScore
+	characters    []schemas.CharacterSchema
+	monster       schemas.MonsterSchema
+	available     map[string]int
+	options       FightOptions
+	cache         map[string]teamScore
+	weaponChoices []map[string][]string
+	weaponTarget  int
+}
+
+func teamWeaponCount(loadouts []map[string]string) int {
+	count := 0
+	for _, loadout := range loadouts {
+		if loadout["weapon"] != "" {
+			count++
+		}
+	}
+	return count
+}
+
+func (search *teamSearch) maxTeamWeapons(loadouts []map[string]string, index int) int {
+	if index == len(loadouts) {
+		return teamWeaponCount(loadouts)
+	}
+	if loadouts[index]["weapon"] != "" {
+		return search.maxTeamWeapons(loadouts, index+1)
+	}
+	best := search.maxTeamWeapons(loadouts, index+1)
+	limit := teamWeaponCount(loadouts)
+	for _, loadout := range loadouts[index:] {
+		if loadout["weapon"] == "" {
+			limit++
+		}
+	}
+	if best == limit {
+		return best
+	}
+	for _, code := range search.weaponChoices[index]["weapon"] {
+		if code == "" {
+			continue
+		}
+		loadouts[index]["weapon"] = code
+		if partyLoadoutsAvailable(search.characters, loadouts, search.available, search.options.AdeptRing) {
+			best = max(best, search.maxTeamWeapons(loadouts, index+1))
+		}
+		if best == limit {
+			break
+		}
+	}
+	delete(loadouts[index], "weapon")
+	return best
 }
 
 func (search *teamSearch) fighters(loadouts []map[string]string) []group.Fighter {
@@ -230,13 +301,70 @@ func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int)
 		turns:   metrics.AverageTurns,
 		hp:      metrics.AverageFinalHP,
 		cycle:   cycle.AverageCycle,
+		raid:    search.monster.Type == "raid_boss",
 	}
 	target := group.MonsterFromSchema(search.monster)
+	var winningTurns float64
+	for _, fight := range summary.Results {
+		score.progress += float64(search.monster.Hp) - fight.MonsterFinalHP
+		if fight.Win {
+			score.raidDamage += float64(search.monster.Hp) - fight.MonsterFinalHP
+			winningTurns += float64(fight.Turns)
+			weakest := 1.0
+			for i, fighter := range fighters {
+				weakest = math.Min(weakest, math.Max(0, fight.FinalHP[i])/float64(fighter.Stats.HP))
+			}
+			score.survivalSurplus += weakest
+		}
+	}
+	score.progress /= float64(len(summary.Results))
+	if summary.Wins > 0 {
+		score.raidDamage /= float64(summary.Wins)
+		score.survivalSurplus /= float64(summary.Wins)
+	}
+	maxThreat := fighters[0].Stats.Threat
+	highestCount := 0
 	for _, fighter := range fighters {
 		score.damage += group.EffectiveDamage(fighter, target)
+		if fighter.Stats.Threat > maxThreat {
+			maxThreat = fighter.Stats.Threat
+			highestCount = 0
+		}
+		if fighter.Stats.Threat == maxThreat {
+			highestCount++
+		}
 	}
+	score.uniqueThreat = highestCount == 1
+	turns := float64(metrics.AverageTurns)
+	if summary.Wins > 0 {
+		turns = winningTurns / float64(summary.Wins)
+	}
+	score.damageSurplus = score.damage*turns - float64(search.monster.Hp)
 	search.cache[key] = score
 	return score
+}
+
+func betterTeamSearch(left, right teamScore) bool {
+	if left.winrate != right.winrate {
+		return left.winrate > right.winrate
+	}
+	if left.winrate > 0 {
+		if left.raid && left.raidDamage != right.raidDamage {
+			return left.raidDamage > right.raidDamage
+		}
+		if !left.raid && left.cycle != right.cycle {
+			return left.cycle < right.cycle
+		}
+	} else if left.raid && left.uniqueThreat != right.uniqueThreat {
+		return left.uniqueThreat
+	}
+	if left.damageSurplus != right.damageSurplus {
+		return left.damageSurplus > right.damageSurplus
+	}
+	if left.survivalSurplus != right.survivalSurplus {
+		return left.survivalSurplus > right.survivalSurplus
+	}
+	return betterTeam(left, right)
 }
 
 func betterTeam(left, right teamScore) bool {
@@ -244,20 +372,42 @@ func betterTeam(left, right teamScore) bool {
 		return left.winrate > right.winrate
 	}
 	if left.winrate == 0 {
-		if left.damage != right.damage {
-			return left.damage > right.damage
+		if !left.raid && left.progress != right.progress {
+			return left.progress > right.progress
+		}
+		if left.raid && left.uniqueThreat != right.uniqueThreat {
+			return left.uniqueThreat
 		}
 		if left.turns != right.turns {
 			return left.turns > right.turns
 		}
+		if left.damage != right.damage {
+			return left.damage > right.damage
+		}
 	}
-	if left.winrate > 0 && left.cycle != right.cycle {
+	if left.winrate > 0 && left.raid && left.raidDamage != right.raidDamage {
+		return left.raidDamage > right.raidDamage
+	}
+	if left.winrate > 0 && !left.raid && left.cycle != right.cycle {
 		return left.cycle < right.cycle
 	}
 	if left.turns != right.turns {
 		return left.turns < right.turns
 	}
 	return left.hp > right.hp
+}
+
+func betterOriginalTeam(left, right teamScore) bool {
+	if left.winrate == 0 && right.winrate == 0 {
+		if left.damage != right.damage {
+			return left.damage > right.damage
+		}
+		if left.turns != right.turns {
+			return left.turns > right.turns
+		}
+		return left.hp > right.hp
+	}
+	return betterTeam(left, right)
 }
 
 func copyTeamLoadouts(loadouts []map[string]string) []map[string]string {
@@ -277,17 +427,39 @@ func (search *teamSearch) expand(beam []teamCandidate, character int, slot strin
 			if !partyLoadoutsAvailable(search.characters, loadouts, search.available, search.options.AdeptRing) {
 				continue
 			}
+			if slot == "weapon" && search.maxTeamWeapons(loadouts, character+1) < search.weaponTarget {
+				continue
+			}
 			expanded = append(expanded, teamCandidate{
 				loadouts: loadouts,
 				score:    search.evaluate(loadouts, candidateSimulationIterations),
 			})
 		}
 	}
-	sort.SliceStable(expanded, func(i, j int) bool { return betterTeam(expanded[i].score, expanded[j].score) })
-	if len(expanded) > 20 {
-		expanded = expanded[:20]
+	return selectTeamBeam(expanded, search.monster.Type != "raid_boss")
+}
+
+func selectTeamBeam(candidates []teamCandidate, diversify bool) []teamCandidate {
+	sort.SliceStable(candidates, func(i, j int) bool { return betterTeamSearch(candidates[i].score, candidates[j].score) })
+	if len(candidates) <= 20 {
+		return candidates
 	}
-	return expanded
+	if !diversify {
+		return candidates[:20]
+	}
+	selected := append([]teamCandidate(nil), candidates[:10]...)
+	remaining := append([]teamCandidate(nil), candidates[10:]...)
+	sort.SliceStable(remaining, func(i, j int) bool {
+		left, right := remaining[i].score, remaining[j].score
+		if left.winrate != right.winrate {
+			return left.winrate > right.winrate
+		}
+		if left.winrate == 0 && left.turns != right.turns {
+			return left.turns > right.turns
+		}
+		return betterTeamSearch(left, right)
+	})
+	return append(selected, remaining[:10]...)
 }
 
 func (search *teamSearch) roleSeeds(choices []map[string][]string) []teamCandidate {
@@ -351,7 +523,7 @@ func supportRune(options []string, available map[string]int, effect string) stri
 	return code
 }
 
-func (search *teamSearch) refine(candidate teamCandidate, choices []map[string][]string, fixed []map[string]string) teamCandidate {
+func (search *teamSearch) refine(candidate teamCandidate, choices []map[string][]string, fixed []map[string]string, better func(teamScore, teamScore) bool) teamCandidate {
 	for range 2 {
 		for i := range search.characters {
 			for _, slot := range simulationBestSlots {
@@ -365,8 +537,11 @@ func (search *teamSearch) refine(candidate teamCandidate, choices []map[string][
 					if !partyLoadoutsAvailable(search.characters, loadouts, search.available, search.options.AdeptRing) {
 						continue
 					}
+					if slot == "weapon" && teamWeaponCount(loadouts) < search.weaponTarget {
+						continue
+					}
 					score := search.evaluate(loadouts, candidateSimulationIterations)
-					if betterTeam(score, best.score) {
+					if better(score, best.score) {
 						best = teamCandidate{loadouts: loadouts, score: score}
 					}
 				}

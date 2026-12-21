@@ -48,6 +48,56 @@ func TestFindTeamUsesSharedEquipment(t *testing.T) {
 	}
 }
 
+func TestTeamWeaponAllocationPreservesRestrictedWeapons(t *testing.T) {
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 50}, {Level: 10}},
+		available:  map[string]int{"mithril_sword": 1, "iron_sword": 1},
+		weaponChoices: []map[string][]string{
+			{"weapon": {"", "iron_sword", "mithril_sword"}},
+			{"weapon": {"", "iron_sword"}},
+		},
+	}
+	loadouts := []map[string]string{{}, {}}
+	count := search.maxTeamWeapons(loadouts, 0)
+	if count != 2 {
+		t.Fatalf("maximum weapons = %d, want 2", count)
+	}
+	loadouts[0]["weapon"] = "iron_sword"
+	count = search.maxTeamWeapons(loadouts, 1)
+	if count != 1 {
+		t.Fatalf("maximum weapons after allocation = %d, want 1", count)
+	}
+	loadouts[0]["weapon"] = "mithril_sword"
+	count = search.maxTeamWeapons(loadouts, 1)
+	if count != 2 {
+		t.Fatalf("maximum weapons after allocation = %d, want 2", count)
+	}
+}
+
+func TestFindTeamEquipsAvailableWeapons(t *testing.T) {
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{{Code: "mithril_sword", Quantity: 2}}, nil
+	}
+	characters := []schemas.CharacterSchema{{Level: 40}, {Level: 40}}
+	monster := schemas.MonsterSchema{
+		Code:  "test",
+		Type:  "raid_boss",
+		Level: 1,
+		Hp:    10000,
+	}
+	result, err := FindTeam(characters, monster, FightOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, member := range result.Characters {
+		if member.Equipment["weapon"] != "mithril_sword" {
+			t.Fatalf("member missing available weapon: %+v", member)
+		}
+	}
+}
+
 func TestTeamResultDiagnostics(t *testing.T) {
 	characters := []schemas.CharacterSchema{
 		{Name: "one", Level: 40, Wisdom: 20, Prospecting: 100},
@@ -174,8 +224,8 @@ func TestRoleSeedUsesSupportRunesWithinStock(t *testing.T) {
 }
 
 func TestBetterTeamDoesNotPreferFasterDefeat(t *testing.T) {
-	longer := teamScore{damage: 100, turns: 30}
-	shorter := teamScore{damage: 100, turns: 20}
+	longer := teamScore{damage: 100, turns: 30, raid: true}
+	shorter := teamScore{damage: 200, turns: 20, raid: true}
 	if !betterTeam(longer, shorter) || betterTeam(shorter, longer) {
 		t.Fatal("zero-win tie should favor longer survival")
 	}
@@ -183,6 +233,70 @@ func TestBetterTeamDoesNotPreferFasterDefeat(t *testing.T) {
 	shorter.winrate = 100
 	if !betterTeam(shorter, longer) {
 		t.Fatal("winning teams should favor fewer turns")
+	}
+}
+
+func TestBetterTeamPrefersUniqueThreatAtZeroWinrate(t *testing.T) {
+	unique := teamScore{uniqueThreat: true, turns: 90, raid: true}
+	tied := teamScore{turns: 90, raid: true}
+	if !betterTeam(unique, tied) || betterTeam(tied, unique) {
+		t.Fatal("zero-win teams should prefer a unique highest threat")
+	}
+	tied.turns = 91
+	if !betterTeam(unique, tied) {
+		t.Fatal("unique threat should take priority over raid survival")
+	}
+	unique.winrate = 1
+	tied.winrate = 1
+	tied.raidDamage = 20
+	unique.raidDamage = 10
+	if !betterTeam(tied, unique) {
+		t.Fatal("unique threat should not override damage for winning raid teams")
+	}
+}
+
+func TestBetterTeamPrefersSimulatedProgressForBosses(t *testing.T) {
+	progress := teamScore{progress: 50, turns: 10}
+	survival := teamScore{progress: 40, turns: 90, uniqueThreat: true}
+	if !betterTeam(progress, survival) || betterTeam(survival, progress) {
+		t.Fatal("boss teams should prefer simulated damage progress")
+	}
+}
+
+func TestTeamBeamPreservesSurvivalCandidates(t *testing.T) {
+	candidates := make([]teamCandidate, 30)
+	for i := range candidates {
+		candidates[i].score.progress = float64(30 - i)
+		candidates[i].score.damageSurplus = float64(30 - i)
+		candidates[i].score.turns = float32(i)
+	}
+	beam := selectTeamBeam(candidates, true)
+	if len(beam) != 20 || beam[0].score.progress != 30 || beam[10].score.turns != 29 {
+		t.Fatalf("unexpected diverse beam: %+v", beam)
+	}
+}
+
+func TestTeamSearchUsesSurplusesWithoutChangingFinalRanking(t *testing.T) {
+	left := teamScore{
+		winrate:         100,
+		cycle:           20,
+		damageSurplus:   10,
+		survivalSurplus: 0.2,
+		hp:              20,
+	}
+	right := teamScore{
+		winrate:         100,
+		cycle:           20,
+		damageSurplus:   5,
+		survivalSurplus: 0.8,
+		hp:              30,
+	}
+	if !betterTeamSearch(left, right) || !betterTeam(right, left) {
+		t.Fatal("search and final ranking should use their respective tie breakers")
+	}
+	right.damageSurplus = left.damageSurplus
+	if !betterTeamSearch(right, left) {
+		t.Fatal("search should prefer the greater survival margin after damage")
 	}
 }
 
@@ -196,6 +310,18 @@ func TestBetterTeamPrioritizesWinrateAndCycle(t *testing.T) {
 	fast.turns = 40
 	if !betterTeam(fast, reliable) || betterTeam(reliable, fast) {
 		t.Fatal("winning teams should prefer shorter cycles over fewer turns")
+	}
+}
+
+func TestBetterTeamRaidPrioritizesDamageNotCycle(t *testing.T) {
+	damage := teamScore{raid: true, winrate: 100, raidDamage: 200, cycle: 300}
+	fast := teamScore{raid: true, winrate: 100, raidDamage: 100, cycle: 100}
+	if !betterTeam(damage, fast) || betterTeam(fast, damage) {
+		t.Fatal("raid damage should take priority over cycle")
+	}
+	fast.raidDamage = 200
+	if betterTeam(damage, fast) || betterTeam(fast, damage) {
+		t.Fatal("raid cycle should not break ties")
 	}
 }
 
