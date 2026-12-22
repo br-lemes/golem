@@ -23,6 +23,7 @@
 		"alecthomas",
 		"antipoison",
 		"berserked",
+		"checkpointed",
 		"codegen",
 		"contenteditable",
 		"cooldown",
@@ -51,6 +52,7 @@
 		"grandexchange",
 		"iancoleman",
 		"jewelrycrafting",
+		"klauspost",
 		"labelledby",
 		"ldflags",
 		"lemes",
@@ -91,6 +93,7 @@
 		"unmarshal",
 		"Warnf",
 		"weaponcrafting",
-		"winrate"
+		"winrate",
+		"zstandard"
 	]
 }

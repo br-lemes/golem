@@ -11,6 +11,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/go-querystring v1.2.0
 	github.com/iancoleman/strcase v0.3.0
+	github.com/klauspost/compress v1.21.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
