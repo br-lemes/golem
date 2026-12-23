@@ -85,6 +85,27 @@ Arguments:
 			bankQty := taskItemBankQty(bankItems, character.Task)
 			needed := character.TaskTotal - character.TaskProgress
 			available := bankQty + taskItemInvQty(character, character.Task)
+			if !isForbidden && available < needed {
+				item, found := catalog.Items().Get(character.Task)
+				if found {
+					quantity := taskItemCraftQuantity(character, *item, bankItems, needed-available)
+					if quantity > 0 {
+						err = StartCraftingBot(name, character.Task, quantity, movement)
+						if err != nil {
+							return err
+						}
+						character, err = api.Characters(name)
+						if err != nil {
+							return err
+						}
+						bankItems, err = api.MyBankItems()
+						if err != nil {
+							return err
+						}
+						available = taskItemBankQty(bankItems, character.Task) + taskItemInvQty(character, character.Task)
+					}
+				}
+			}
 			task, taskExists := catalog.Tasks().Get(character.Task)
 			canCancelMissing := flags.CancelMissing || (flags.CancelMissingLevel50 && taskExists && task.Level == 50)
 			if !canCancelMissing && !isForbidden && available < needed {
@@ -199,6 +220,31 @@ Arguments:
 			cancelsInARow++
 		}
 	},
+}
+
+func taskItemCraftQuantity(character schemas.CharacterSchema, item schemas.ItemSchema, bankItems []schemas.SimpleItemSchema, missing int) int {
+	if missing <= 0 || !isCraftable(item) {
+		return 0
+	}
+	level, ok := utils.GetCharacterCraftingSkillLevel(character, *item.Craft.Skill)
+	if !ok || level < *item.Craft.Level {
+		return 0
+	}
+	inventory := make(map[string]int)
+	for _, bankItem := range bankItems {
+		inventory[bankItem.Code] += bankItem.Quantity
+	}
+	if character.Inventory != nil {
+		for _, slot := range *character.Inventory {
+			inventory[slot.Code] += slot.Quantity
+		}
+	}
+	output := *item.Craft.Quantity
+	quantity := ((missing + output - 1) / output) * output
+	if craftingCapacity(item, inventory) < quantity {
+		return 0
+	}
+	return quantity
 }
 
 func taskItemBankQty(items []schemas.SimpleItemSchema, code string) int {

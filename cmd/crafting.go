@@ -372,7 +372,7 @@ func craftingTarget(quantity, maximum, outputQuantity int) (int, int, error) {
 }
 
 func isCraftable(item schemas.ItemSchema) bool {
-	return item.Craft != nil && item.Craft.Items != nil && len(*item.Craft.Items) > 0 && item.Craft.Level != nil && *item.Craft.Quantity >= 1 && item.Craft.Skill != nil
+	return item.Craft != nil && item.Craft.Items != nil && len(*item.Craft.Items) > 0 && item.Craft.Level != nil && item.Craft.Quantity != nil && *item.Craft.Quantity >= 1 && item.Craft.Skill != nil
 }
 
 func init() {
