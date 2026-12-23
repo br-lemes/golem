@@ -86,6 +86,17 @@ Arguments:
 			needed := character.TaskTotal - character.TaskProgress
 			available := bankQty + taskItemInvQty(character, character.Task)
 			if !isForbidden && available < needed {
+				character, err = routine.RecoverSellOrders(character, character.Task, needed-available, movement)
+				if err != nil {
+					return err
+				}
+				bankItems, err = api.MyBankItems()
+				if err != nil {
+					return err
+				}
+				available = taskItemBankQty(bankItems, character.Task) + taskItemInvQty(character, character.Task)
+			}
+			if !isForbidden && available < needed {
 				item, found := catalog.Items().Get(character.Task)
 				if found {
 					quantity := taskItemCraftQuantity(character, *item, bankItems, needed-available)
