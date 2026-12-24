@@ -14,6 +14,7 @@ import (
 
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/schemas"
+	"github.com/br-lemes/golem/ui/components/artifact"
 	"github.com/br-lemes/golem/ui/components/datatable"
 	"github.com/br-lemes/golem/ui/layouts"
 	"github.com/br-lemes/golem/ui/routes"
@@ -22,7 +23,7 @@ import (
 var route *routes.Node
 
 var columns = []datatable.Column[*schemas.EventSchema]{
-	{Header: "Code", Field: "code", Sortable: true, Class: "font-monospace"},
+	{Header: "Code", Field: "code", Sortable: true, Cell: cell},
 	{Header: "Name", Field: "name", Sortable: true},
 	{Header: "Duration", Field: "duration", Sortable: true},
 }
@@ -93,6 +94,36 @@ func List(page datatable.Page[*schemas.EventSchema], query datatable.Query) temp
 			return nil
 		})
 		templ_7745c5c3_Err = layouts.Base(layouts.Props{Route: route}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+func cell(event *schemas.EventSchema) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = artifact.Label(artifact.Props{
+			Class: "font-monospace small",
+			Code:  event.Content.Code,
+			Name:  event.Name,
+			Type:  artifact.Type(event.Content.Type + "s"),
+		}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
