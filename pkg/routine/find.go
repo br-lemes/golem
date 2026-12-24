@@ -73,9 +73,10 @@ func find(d deps, character schemas.CharacterSchema, code string, potions []sche
 func findFrom(d deps, character schemas.CharacterSchema, code string, start catalog.Point, potion *schemas.ItemSchema, hasAchievement func(string) (bool, error), events eventPointSet) []Result {
 	var bankItems []schemas.SimpleItemSchema
 	bankLoaded := false
+	bankAvailable := false
 	loadBank := func() bool {
 		if bankLoaded {
-			return bankItems != nil
+			return bankAvailable
 		}
 		bankLoaded = true
 		if d.myBankItems == nil {
@@ -83,7 +84,43 @@ func findFrom(d deps, character schemas.CharacterSchema, code string, start cata
 		}
 		var err error
 		bankItems, err = d.myBankItems()
-		return err == nil
+		bankAvailable = err == nil
+		return bankAvailable
+	}
+	var bankGold int
+	goldLoaded := false
+	loadGold := func() int {
+		if !goldLoaded {
+			goldLoaded = true
+			if d.myBank != nil {
+				bank, err := d.myBank()
+				if err == nil {
+					bankGold = bank.Gold
+				}
+			}
+		}
+		return bankGold
+	}
+	affordable := func(conditions []schemas.ConditionSchema) bool {
+		gold := requiredGold(conditions)
+		if gold > character.Gold && gold > character.Gold+loadGold() {
+			return false
+		}
+		for _, item := range missingItems(character, conditions) {
+			if !loadBank() {
+				return false
+			}
+			available := 0
+			for _, bankItem := range bankItems {
+				if bankItem.Code == item.Code {
+					available += bankItem.Quantity
+				}
+			}
+			if available < item.Quantity {
+				return false
+			}
+		}
+		return true
 	}
 	conditionsSatisfied := func(conditions *[]schemas.ConditionSchema) bool {
 		if conditions == nil {
@@ -126,7 +163,9 @@ func findFrom(d deps, character schemas.CharacterSchema, code string, start cata
 		initialDistance = 5
 	}
 	queue := []node{{point: start, distance: initialDistance}}
-	visited := map[catalog.Point]bool{start: true}
+	visited := map[catalog.Point][]node{
+		start: {{point: start, distance: initialDistance}},
+	}
 	var results []Result
 	dx := [...]int{0, 0, 1, -1}
 	dy := [...]int{1, -1, 0, 0}
@@ -141,11 +180,12 @@ func findFrom(d deps, character schemas.CharacterSchema, code string, start cata
 		}
 		target := isTarget(*tile, current.point, code, events)
 		conditions := tile.Access.Conditions
-		if target && conditionsSatisfied(appendItemConditions(conditions, potion)) {
+		requirements := appendConditions(appendConditions(nil, &current.requirements), conditions)
+		if target && conditionsSatisfied(appendItemConditions(conditions, potion)) && affordable(requirements) {
 			results = append(results, Result{
 				Target:       *tile,
 				Transitions:  current.transitions,
-				Requirements: appendConditions(appendConditions(nil, &current.requirements), tile.Access.Conditions),
+				Requirements: requirements,
 				Distance:     current.distance,
 				Potion:       potion,
 			})
@@ -157,16 +197,18 @@ func findFrom(d deps, character schemas.CharacterSchema, code string, start cata
 				Y:     transition.Y,
 				Layer: transition.Layer,
 			}
-			if !visited[next] && conditionsSatisfied(transition.Conditions) {
-				visited[next] = true
+			requirements := appendConditions(appendConditions(nil, &current.requirements), transition.Conditions)
+			if conditionsSatisfied(transition.Conditions) && affordable(requirements) {
 				transitions := appendCopy(current.transitions, *tile)
-				requirements := appendConditions(current.requirements, transition.Conditions)
-				queue = append(queue, node{
+				candidate := node{
 					point:        next,
 					transitions:  transitions,
 					requirements: requirements,
 					distance:     current.distance + 1,
-				})
+				}
+				if visitRoute(visited, candidate) {
+					queue = append(queue, candidate)
+				}
 			}
 		}
 		for i := range dx {
@@ -175,25 +217,55 @@ func findFrom(d deps, character schemas.CharacterSchema, code string, start cata
 				Y:     current.point.Y + dy[i],
 				Layer: current.point.Layer,
 			}
-			if visited[next] {
-				continue
-			}
 			nextTile, exists := catalog.Maps.Get(next)
 			if exists && nextTile.Access.Type != "blocked" {
 				if (tile.Access.Type == "restricted") != (nextTile.Access.Type == "restricted") {
 					continue
 				}
-				visited[next] = true
-				queue = append(queue, node{
+				candidate := node{
 					point:        next,
 					transitions:  current.transitions,
 					requirements: current.requirements,
 					distance:     current.distance + 1,
-				})
+				}
+				if visitRoute(visited, candidate) {
+					queue = append(queue, candidate)
+				}
 			}
 		}
 	}
 	return results
+}
+
+func visitRoute(visited map[catalog.Point][]node, candidate node) bool {
+	costs := routeCosts(candidate.requirements)
+	for _, previous := range visited[candidate.point] {
+		if previous.distance > candidate.distance {
+			continue
+		}
+		dominated := true
+		for code, quantity := range routeCosts(previous.requirements) {
+			if quantity > costs[code] {
+				dominated = false
+				break
+			}
+		}
+		if dominated {
+			return false
+		}
+	}
+	visited[candidate.point] = append(visited[candidate.point], candidate)
+	return true
+}
+
+func routeCosts(conditions []schemas.ConditionSchema) map[string]int {
+	costs := make(map[string]int)
+	for _, condition := range conditions {
+		if condition.Operator == "cost" {
+			costs[condition.Code] += condition.Value
+		}
+	}
+	return costs
 }
 
 func currentTarget(d deps, character schemas.CharacterSchema, code string) (eventPointSet, bool) {

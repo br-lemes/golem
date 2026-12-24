@@ -27,6 +27,7 @@ type taskItemFlags struct {
 	MaxCancel            int  `flag:"max-cancel" shorthand:"c" default:"3" desc:"Maximum consecutive task cancellations"`
 	CancelMissing        bool `flag:"cancel-missing" desc:"Cancel task if required items are missing in bank"`
 	CancelMissingLevel50 bool `flag:"cancel-missing-level-50" desc:"Cancel missing items tasks at level 50"`
+	StopMissing          bool `flag:"stop-missing" desc:"Stop instead of gathering missing task items"`
 }
 
 var taskItemCmd = &cobra.Command{
@@ -119,6 +120,20 @@ Arguments:
 			}
 			task, taskExists := catalog.Tasks().Get(character.Task)
 			canCancelMissing := flags.CancelMissing || (flags.CancelMissingLevel50 && taskExists && task.Level == 50)
+			if !canCancelMissing && !flags.StopMissing && !isForbidden && available < needed {
+				var gathered bool
+				character, gathered, err = routine.GatherItem(character, character.Task, needed-available, movement)
+				if err != nil {
+					return err
+				}
+				if gathered {
+					bankItems, err = api.MyBankItems()
+					if err != nil {
+						return err
+					}
+					available = taskItemBankQty(bankItems, character.Task) + taskItemInvQty(character, character.Task)
+				}
+			}
 			if !canCancelMissing && !isForbidden && available < needed {
 				return fmt.Errorf("missing item: %s (have %d, need %d)", character.Task, available, needed)
 			}

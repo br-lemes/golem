@@ -45,6 +45,9 @@ func TestFindBankFromStartingPointWithIslandAchievement(t *testing.T) {
 		hasAchievement: func(code string) (bool, error) {
 			return code == "secure_the_island", nil
 		},
+		myBank: func() (schemas.BankSchema, error) {
+			return schemas.BankSchema{Gold: 1000}, nil
+		},
 	}
 	character := schemas.CharacterSchema{Layer: "overworld"}
 
@@ -59,6 +62,83 @@ func TestFindBankFromStartingPointWithIslandAchievement(t *testing.T) {
 	}
 	if len(island.Requirements) != 2 || island.Requirements[0].Code != "gold" || island.Requirements[0].Value != 1000 {
 		t.Fatalf("island requirements = %#v, want gold and achievement", island.Requirements)
+	}
+}
+
+func TestFindRejectsIslandWithoutEnoughGold(t *testing.T) {
+	character := schemas.CharacterSchema{Layer: "overworld", Gold: 400}
+	d := deps{
+		hasAchievement: func(string) (bool, error) {
+			return true, nil
+		},
+		myBank: func() (schemas.BankSchema, error) {
+			return schemas.BankSchema{Gold: 599}, nil
+		},
+	}
+	results := find(d, character, "bank", nil, eventPointSet{})
+	for _, result := range results {
+		if result.Target.MapId == 1234 {
+			t.Fatal("found island bank without enough gold")
+		}
+	}
+	d.myBank = func() (schemas.BankSchema, error) {
+		return schemas.BankSchema{Gold: 600}, nil
+	}
+	results = find(d, character, "bank", nil, eventPointSet{})
+	for _, result := range results {
+		if result.Target.MapId == 1234 {
+			return
+		}
+	}
+	t.Fatal("island bank not found with enough gold")
+}
+
+func TestFindRequiresTransitionItemCost(t *testing.T) {
+	character := schemas.CharacterSchema{X: 7, Y: 3, Layer: "underground"}
+	destination := catalog.Point{X: 6, Y: 2, Layer: "underground"}
+	events := eventPointSet{destination: true}
+	d := deps{}
+	results := find(d, character, "test_destination", nil, events)
+	if len(results) != 0 {
+		t.Fatalf("found destination without key: %#v", results)
+	}
+	d.myBankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{{Code: "sonnengott_key", Quantity: 1}}, nil
+	}
+	results = find(d, character, "test_destination", nil, events)
+	if len(results) != 1 {
+		t.Fatalf("find() returned %d results with key, want 1", len(results))
+	}
+	if len(results[0].Requirements) != 1 || results[0].Requirements[0].Code != "sonnengott_key" {
+		t.Fatalf("requirements = %#v, want key cost", results[0].Requirements)
+	}
+	d.myBankItems = nil
+	character.Inventory = &[]schemas.InventorySlotSchema{
+		{Code: "sonnengott_key", Quantity: 1},
+	}
+	results = find(d, character, "test_destination", nil, events)
+	if len(results) != 1 {
+		t.Fatalf("find() returned %d results with inventory key, want 1", len(results))
+	}
+}
+
+func TestVisitRouteKeepsCheaperAlternative(t *testing.T) {
+	point := catalog.Point{X: 1}
+	visited := map[catalog.Point][]node{}
+	paid := node{
+		point:    point,
+		distance: 2,
+		requirements: []schemas.ConditionSchema{
+			{Code: "gold", Operator: "cost", Value: 100},
+		},
+	}
+	free := node{point: point, distance: 3}
+	if !visitRoute(visited, paid) || !visitRoute(visited, free) {
+		t.Fatal("expected both shorter paid and longer free routes")
+	}
+	free.distance++
+	if visitRoute(visited, free) {
+		t.Fatal("accepted a longer route with the same costs")
 	}
 }
 
