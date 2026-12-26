@@ -26,16 +26,14 @@ type fightFlags struct {
 	NoFood          bool     `flag:"no-food" desc:"do not use food"`
 	AllowUnsafe     bool     `flag:"allow-unsafe" desc:"allow fights with simulated winrate below 100%"`
 	UseUtilities    bool     `flag:"use-utilities" desc:"use utilities selected by the simulator"`
+	NoEquip         bool     `flag:"no-equip" desc:"use current equipment without running the optimizer"`
+	Without         []string `flag:"without" desc:"forbid items from the fight, even if owned"`
+	Use             []string `flag:"use" desc:"force using an owned item in the fight"`
 	Preview         bool     `flag:"preview" desc:"show the planned inventory without taking actions"`
 	Utility1        []string `flag:"utility1" desc:"item code(s) to auto-refill in utility1 slot; repeat per character"`
 	Utility1Reserve int      `flag:"utility1-reserve" desc:"percentage of planned inventory space reserved for utility1"`
 	Utility2        []string `flag:"utility2" desc:"item code(s) to auto-refill in utility2 slot; repeat per character"`
 	Utility2Reserve int      `flag:"utility2-reserve" desc:"percentage of planned inventory space reserved for utility2"`
-}
-
-type fightItemFlags struct {
-	Without []string `flag:"without" desc:"forbid items from the fight, even if owned"`
-	Use     []string `flag:"use" desc:"force using a bank item in the fight"`
 }
 
 var fightCmd = &cobra.Command{
@@ -53,10 +51,6 @@ Arguments:
 		code := args[1]
 
 		flags, err := utils.ReadFlags[fightFlags](cmd)
-		if err != nil {
-			return err
-		}
-		itemFlags, err := utils.ReadFlags[fightItemFlags](cmd)
 		if err != nil {
 			return err
 		}
@@ -82,7 +76,7 @@ Arguments:
 			return err
 		}
 		name = character.Name
-		err = fightItemValidate(itemFlags, character)
+		err = fightValidateOwnedEquipment(flags, character)
 		if err != nil {
 			return err
 		}
@@ -126,32 +120,35 @@ Arguments:
 				return fmt.Errorf("level %d cannot be reached while fighting %s; this monster grants XP up to level %d", flags.Level, code, maxMonsterLevel)
 			}
 		}
-		fightOptions := best.FightOptions{
-			Without: itemFlags.Without,
-			Use:     itemFlags.Use,
-		}
-		fightResult, err := best.FindFightByName(name, *monster, fightOptions)
-		if err != nil {
-			return err
-		}
-		if fightResult.Winrate < 100 && !flags.AllowUnsafe {
-			return fmt.Errorf("cannot safely fight %s: simulated winrate is %.2f%%", monster.Code, fightResult.Winrate)
-		}
-		utility1 := fightResult.FinalEquipment["utility1"]
-		utility2 := fightResult.FinalEquipment["utility2"]
-		utilitiesRequired := utility1 != "" || utility2 != ""
-		if utilitiesRequired && !flags.UseUtilities {
-			return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
-		}
-		if !utilitiesRequired && flags.UseUtilities {
-			return fmt.Errorf("simulator does not require utilities; remove --use-utilities")
-		}
-		if utilitiesRequired && (options.Utility1 != "" || options.Utility2 != "") {
-			return fmt.Errorf("--utility1 and --utility2 cannot override utilities selected by the simulator")
-		}
-		if utilitiesRequired {
-			options.Utility1 = utility1
-			options.Utility2 = utility2
+		var fightResult best.Result
+		if !flags.NoEquip {
+			fightOptions := best.FightOptions{
+				Without: flags.Without,
+				Use:     flags.Use,
+			}
+			fightResult, err = best.FindFightByName(name, *monster, fightOptions)
+			if err != nil {
+				return err
+			}
+			if fightResult.Winrate < 100 && !flags.AllowUnsafe {
+				return fmt.Errorf("cannot safely fight %s: simulated winrate is %.2f%%", monster.Code, fightResult.Winrate)
+			}
+			utility1 := fightResult.FinalEquipment["utility1"]
+			utility2 := fightResult.FinalEquipment["utility2"]
+			utilitiesRequired := utility1 != "" || utility2 != ""
+			if utilitiesRequired && !flags.UseUtilities {
+				return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
+			}
+			if !utilitiesRequired && flags.UseUtilities {
+				return fmt.Errorf("simulator does not require utilities; remove --use-utilities")
+			}
+			if utilitiesRequired && (options.Utility1 != "" || options.Utility2 != "") {
+				return fmt.Errorf("--utility1 and --utility2 cannot override utilities selected by the simulator")
+			}
+			if utilitiesRequired {
+				options.Utility1 = utility1
+				options.Utility2 = utility2
+			}
 		}
 		if flags.Preview {
 			plan, err := routine.PlanInventory(character, movement.NoTeleport, options.foodReserve(), options.Utility1Reserve, options.Utility2Reserve)
@@ -170,19 +167,21 @@ Arguments:
 				}},
 			})
 		}
-		equipments := make([]schemas.EquipSchema, 0, len(fightResult.Equipment))
-		for slot, code := range fightResult.Equipment {
-			equipments = append(equipments, schemas.EquipSchema{
-				Code: code,
-				Slot: slot,
+		if !flags.NoEquip {
+			equipments := make([]schemas.EquipSchema, 0, len(fightResult.Equipment))
+			for slot, code := range fightResult.Equipment {
+				equipments = append(equipments, schemas.EquipSchema{
+					Code: code,
+					Slot: slot,
+				})
+			}
+			character, err = routine.Equip(name, equipments, routine.EquipOptions{
+				Movement:  movement,
+				Utilities: fightResult.Utilities,
 			})
-		}
-		character, err = routine.Equip(name, equipments, routine.EquipOptions{
-			Movement:  movement,
-			Utilities: fightResult.Utilities,
-		})
-		if err != nil {
-			return err
+			if err != nil {
+				return err
+			}
 		}
 		for fights := 0; flags.Quantity == 0 || fights < flags.Quantity; fights++ {
 			if flags.Level > 0 && character.Level >= flags.Level {
@@ -294,6 +293,12 @@ func normalizeUtility(value string) string {
 }
 
 func fightValidate(monster string, flags fightFlags, boss bool) error {
+	if flags.NoEquip && len(flags.Without) > 0 {
+		return fmt.Errorf("--without cannot be combined with --no-equip")
+	}
+	if flags.NoEquip && len(flags.Use) > 0 {
+		return fmt.Errorf("--use cannot be combined with --no-equip")
+	}
 	var found bool
 	if boss {
 		_, found = catalog.Bosses.Get(monster)
@@ -336,9 +341,9 @@ func fightValidate(monster string, flags fightFlags, boss bool) error {
 	return nil
 }
 
-func fightItemValidate(flags fightItemFlags, character schemas.CharacterSchema) error {
+func fightValidateOwnedEquipment(flags fightFlags, character schemas.CharacterSchema) error {
 	if len(flags.Use) == 0 {
-		return validateFightItems(flags, nil)
+		return fightValidateEquipment(flags, nil)
 	}
 	bankItems, err := api.MyBankItems()
 	if err != nil {
@@ -347,10 +352,10 @@ func fightItemValidate(flags fightItemFlags, character schemas.CharacterSchema) 
 	owned := stock.ItemQuantities(bankItems, []schemas.CharacterSchema{
 		character,
 	})
-	return validateFightItems(flags, owned)
+	return fightValidateEquipment(flags, owned)
 }
 
-func validateFightItems(flags fightItemFlags, bank map[string]int) error {
+func fightValidateEquipment(flags fightFlags, bank map[string]int) error {
 	without := make(map[string]bool)
 	for _, code := range flags.Without {
 		_, found := catalog.Items().Get(code)
@@ -516,6 +521,10 @@ func registerFightFlags(cmd *cobra.Command) {
 	if err != nil {
 		panic(err)
 	}
+	err = cmd.RegisterFlagCompletionFunc("without", completion.UniqueList(catalog.Items().Equipments().Keys))
+	if err != nil {
+		panic(err)
+	}
 
 	simpleCompletions := []struct {
 		flag   string
@@ -572,21 +581,11 @@ func registerFightFlags(cmd *cobra.Command) {
 	}
 }
 
-func registerFightItemFlags(cmd *cobra.Command) {
-	err := utils.RegisterFlags[fightItemFlags](cmd)
-	if err != nil {
-		panic(err)
-	}
-	for _, name := range []string{"without", "use"} {
-		err = cmd.RegisterFlagCompletionFunc(name, completion.UniqueList(catalog.Items().Equipments().Keys))
-		if err != nil {
-			panic(err)
-		}
-	}
-}
-
 func init() {
 	rootCmd.AddCommand(fightCmd)
 	registerFightFlags(fightCmd)
-	registerFightItemFlags(fightCmd)
+	err := fightCmd.RegisterFlagCompletionFunc("use", completion.UniqueList(catalog.Items().Equipments().Keys))
+	if err != nil {
+		panic(err)
+	}
 }

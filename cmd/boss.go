@@ -4,15 +4,24 @@ import (
 	"fmt"
 
 	"github.com/br-lemes/golem/pkg/api"
+	"github.com/br-lemes/golem/pkg/best/combat"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/console"
+	"github.com/br-lemes/golem/pkg/parser"
 	"github.com/br-lemes/golem/pkg/routine"
 	"github.com/br-lemes/golem/pkg/schemas"
+	"github.com/br-lemes/golem/pkg/stock"
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 )
+
+type bossTargetFlags struct {
+	Use1 []string `flag:"use1" desc:"require item[@slot][=stock] for the first group member"`
+	Use2 []string `flag:"use2" desc:"require item[@slot][=stock] for the second group member"`
+	Use3 []string `flag:"use3" desc:"require item[@slot][=stock] for the third group member"`
+}
 
 var bossCmd = &cobra.Command{
 	Args:  cobra.RangeArgs(3, 4),
@@ -33,11 +42,19 @@ Arguments:
 		if err != nil {
 			return err
 		}
+		targetFlags, err := utils.ReadFlags[bossTargetFlags](cmd)
+		if err != nil {
+			return err
+		}
 		movement, err := movementOptions(cmd)
 		if err != nil {
 			return err
 		}
 		err = fightValidate(code, flags, true)
+		if err != nil {
+			return err
+		}
+		items, err := bossValidateUses(flags, targetFlags, len(args)-1)
 		if err != nil {
 			return err
 		}
@@ -81,6 +98,20 @@ Arguments:
 				return fmt.Errorf("character %s not found", participant)
 			}
 		}
+		team := make([]schemas.CharacterSchema, 0, totalCharacters)
+		for _, characterName := range names {
+			team = append(team, charMap[characterName])
+		}
+		if len(items) > 0 {
+			bank, err := api.MyBankItems()
+			if err != nil {
+				return err
+			}
+			err = bossValidateOwnedItems(items, stock.ItemQuantities(bank, team))
+			if err != nil {
+				return err
+			}
+		}
 		options := make([]fightOptions, totalCharacters)
 		for i, characterName := range names {
 			options[i], err = flags.options(i, totalCharacters)
@@ -96,10 +127,33 @@ Arguments:
 				return err
 			}
 		}
+		boss, _ := catalog.Bosses.Get(code)
+		var result combat.TeamResult
+		if !flags.NoEquip {
+			result, err = combat.FindTeam(team, *boss, combat.FightOptions{
+				Without: flags.Without,
+				Use:     flags.Use,
+				UseByCharacter: [3][]string{
+					targetFlags.Use1,
+					targetFlags.Use2,
+					targetFlags.Use3,
+				},
+			})
+			if err != nil {
+				return err
+			}
+			err = bossApplyCombatResult(result, options, flags)
+			if err != nil {
+				return err
+			}
+		}
 		if flags.Preview {
 			preview := fightPreview{
 				Monster:    code,
 				Characters: make([]fightCharacterPreview, 0, totalCharacters),
+			}
+			if !flags.NoEquip {
+				preview.Winrate = float64(result.Winrate)
 			}
 			for i, characterName := range names {
 				option := options[i]
@@ -118,21 +172,46 @@ Arguments:
 			return console.Auto(preview)
 		}
 
-		boss, _ := catalog.Bosses.Get(code)
-		for {
-			var g errgroup.Group
-			g.Go(func() error {
-				return prepare(charMap[name], *boss, options[0], movement)
-			})
-			for i, p := range participants {
-				g.Go(func() error {
-					return prepare(charMap[p], *boss, options[i+1], movement)
-				})
+		var equipment []routine.TeamEquipment
+		if !flags.NoEquip {
+			equipment = make([]routine.TeamEquipment, len(names))
+			for i, characterName := range names {
+				equipment[i] = routine.TeamEquipment{
+					Character: charMap[characterName],
+					Equipment: result.Characters[i].Equipment,
+					Utilities: map[string]string{
+						"utility1": result.Characters[i].Utilities["utility1"],
+						"utility2": result.Characters[i].Utilities["utility2"],
+					},
+				}
 			}
-			err := g.Wait()
+			released, err := routine.PrepareTeamEquipment(equipment, movement)
 			if err != nil {
 				return err
 			}
+			for _, character := range released {
+				charMap[character.Name] = character
+			}
+		}
+		equipTeam := !flags.NoEquip
+		for {
+			members := make([]schemas.CharacterSchema, len(names))
+			for i, characterName := range names {
+				members[i] = charMap[characterName]
+			}
+			var equip func(int) (schemas.CharacterSchema, error)
+			if equipTeam {
+				equip = func(i int) (schemas.CharacterSchema, error) {
+					return routine.EquipTeamMember(equipment[i], movement)
+				}
+			}
+			err := bossPrepareMembers(members, equip, func(i int, character schemas.CharacterSchema) error {
+				return prepare(character, *boss, options[i], movement)
+			})
+			if err != nil {
+				return err
+			}
+			equipTeam = false
 
 			fightResult, err := api.MyActionFight(name, participants)
 			if err != nil {
@@ -145,7 +224,103 @@ Arguments:
 	},
 }
 
+func bossPrepareMembers(members []schemas.CharacterSchema, equip func(int) (schemas.CharacterSchema, error), prepareMember func(int, schemas.CharacterSchema) error) error {
+	var group errgroup.Group
+	for i, member := range members {
+		group.Go(func() error {
+			if equip != nil {
+				var err error
+				member, err = equip(i)
+				if err != nil {
+					return err
+				}
+			}
+			return prepareMember(i, member)
+		})
+	}
+	return group.Wait()
+}
+
+func bossValidateUses(flags fightFlags, targets bossTargetFlags, count int) (parser.ItemList, error) {
+	targeted := [][]string{targets.Use1, targets.Use2, targets.Use3}
+	use := append([]string{}, flags.Use...)
+	for i, values := range targeted {
+		if len(values) > 0 && i >= count {
+			return nil, fmt.Errorf("--use%d requires a group with that position", i+1)
+		}
+		use = append(use, values...)
+	}
+	if flags.NoEquip && len(use) > 0 {
+		return nil, fmt.Errorf("--use and --use1/2/3 cannot be combined with --no-equip")
+	}
+	items, err := parser.Items(use)
+	if err != nil {
+		return nil, err
+	}
+	codes := make([]string, 0, len(items))
+	for _, item := range items {
+		codes = append(codes, item.Code)
+	}
+	err = bestFightValidateItems(bestFightFlags{
+		Without: flags.Without,
+		Use:     codes,
+	})
+	return items, err
+}
+
+func bossValidateOwnedItems(items parser.ItemList, owned map[string]int) error {
+	for _, item := range items {
+		if owned[item.Code] < 1 {
+			return fmt.Errorf("item %s is not available", item.Code)
+		}
+		if item.Quantity != nil && *item.Quantity > owned[item.Code] {
+			return fmt.Errorf("item %s stock exceeds available quantity %d", item.Code, owned[item.Code])
+		}
+	}
+	return nil
+}
+
+func bossApplyCombatResult(result combat.TeamResult, options []fightOptions, flags fightFlags) error {
+	if result.Winrate < 100 && !flags.AllowUnsafe {
+		return fmt.Errorf("cannot safely fight boss: simulated winrate is %.2f%%", result.Winrate)
+	}
+	if len(result.Characters) != len(options) {
+		return fmt.Errorf("combat optimizer returned an invalid number of characters")
+	}
+	required := false
+	for _, member := range result.Characters {
+		required = required || member.Utilities["utility1"] != "" || member.Utilities["utility2"] != ""
+	}
+	if required && !flags.UseUtilities {
+		return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
+	}
+	if !required && flags.UseUtilities {
+		return fmt.Errorf("simulator does not require utilities; remove --use-utilities")
+	}
+	if required && (len(flags.Utility1) > 0 || len(flags.Utility2) > 0) {
+		return fmt.Errorf("--utility1 and --utility2 cannot override utilities selected by the simulator")
+	}
+	if required {
+		for i, member := range result.Characters {
+			options[i].Utility1 = member.Utilities["utility1"]
+			options[i].Utility2 = member.Utilities["utility2"]
+		}
+	}
+	return nil
+}
+
 func init() {
 	rootCmd.AddCommand(bossCmd)
 	registerFightFlags(bossCmd)
+	err := utils.RegisterFlags[bossTargetFlags](bossCmd)
+	if err != nil {
+		panic(err)
+	}
+	bossCmd.Flags().Lookup("use").Usage = "require item[@slot][=stock] for eligible characters"
+	for _, name := range []string{"use", "use1", "use2", "use3"} {
+		err = bossCmd.RegisterFlagCompletionFunc(name, completion.EquipmentList)
+		if err != nil {
+			panic(err)
+		}
+	}
 }
