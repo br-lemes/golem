@@ -21,7 +21,7 @@ import (
 
 // CACHE_VERSION / ACTION REQUIRED: increment when the fight optimizer or
 // simulation can produce different results for the same inputs.
-const bestFightSimulationCacheVersion = 11
+const bestFightSimulationCacheVersion = 12
 
 type Result struct {
 	Level                     int                `json:"-"`
@@ -1100,6 +1100,9 @@ func betterSearchScore(a, b Result) bool {
 func betterSimulationScore(a, b Result) bool {
 	if a.Winrate != b.Winrate {
 		return a.Winrate > b.Winrate
+	}
+	if a.Winrate == 0 {
+		return betterSearchScore(a, b)
 	}
 	if a.Winrate > 0 && b.Winrate > 0 && a.CycleCost != b.CycleCost {
 		return a.CycleCost < b.CycleCost

@@ -154,6 +154,41 @@ func TestSoloProspectingEfficiency(t *testing.T) {
 	}
 }
 
+func TestBetterSimulationScorePrefersProgressWhenBothLose(t *testing.T) {
+	progress := Result{
+		Winrate:        0,
+		DamageSurplus:  -100,
+		AverageFinalHP: 1,
+		AverageTurns:   5,
+	}
+	quickDefeat := Result{
+		Winrate:            0,
+		DamageSurplus:      -500,
+		AverageFinalHP:     1,
+		AverageTurns:       1,
+		ArtifactOrderScore: 1,
+	}
+	if !betterSimulationScore(progress, quickDefeat) {
+		t.Fatal("expected more progress to beat faster defeat")
+	}
+	if betterSimulationScore(quickDefeat, progress) {
+		t.Fatal("faster defeat must not beat more progress")
+	}
+}
+
+func TestBetterSimulationScoreStillPrioritizesWinsAndCycle(t *testing.T) {
+	winner := Result{Winrate: 2, DamageSurplus: -500}
+	loser := Result{Winrate: 0, DamageSurplus: 100}
+	if !betterSimulationScore(winner, loser) || betterSimulationScore(loser, winner) {
+		t.Fatal("winrate must take precedence over progress")
+	}
+	fast := Result{Winrate: 100, CycleCost: 10, DamageSurplus: 1}
+	slow := Result{Winrate: 100, CycleCost: 20, DamageSurplus: 100}
+	if !betterSimulationScore(fast, slow) || betterSimulationScore(slow, fast) {
+		t.Fatal("cycle must take precedence when both candidates win")
+	}
+}
+
 func TestAvailableIncludesEquippedUtility(t *testing.T) {
 	originalBank := account.BankItems
 	t.Cleanup(func() { account.BankItems = originalBank })
