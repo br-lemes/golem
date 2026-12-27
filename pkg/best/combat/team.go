@@ -29,6 +29,7 @@ type TeamResult struct {
 	ProspectingEfficiency *float64     `json:"prospecting_efficiency"`
 	Validation            float32      `json:"validation"`
 	Safe                  bool         `json:"safe"`
+	Unowned               []string     `json:"unowned_equipment,omitempty"`
 	Characters            []TeamMember `json:"characters"`
 }
 
@@ -80,6 +81,7 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 	if err != nil {
 		return TeamResult{}, err
 	}
+	owned := maps.Clone(available)
 	if options.All {
 		for _, item := range catalog.Items().All() {
 			if item.Type != "tool" && item.Subtype != "tool" {
@@ -134,7 +136,40 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 			found = true
 		}
 	}
-	return search.result(best.loadouts)
+	result, err := search.result(best.loadouts)
+	if err != nil {
+		return result, err
+	}
+	result.Unowned = teamUnownedEquipment(result.Characters, owned)
+	return result, nil
+}
+
+func teamUnownedEquipment(characters []TeamMember, owned map[string]int) []string {
+	required := make(map[string]int)
+	unowned := make(map[string]bool)
+	for _, character := range characters {
+		for _, code := range character.Equipment {
+			if code != "" {
+				required[code]++
+			}
+		}
+		for _, code := range character.Utilities {
+			if code != "" && owned[code] < 1 {
+				unowned[code] = true
+			}
+		}
+	}
+	for code, quantity := range required {
+		if quantity > owned[code] {
+			unowned[code] = true
+		}
+	}
+	result := make([]string, 0, len(unowned))
+	for code := range unowned {
+		result = append(result, code)
+	}
+	sort.Strings(result)
+	return result
 }
 
 func (search *teamSearch) findPlan(plan []map[string]string, choices []map[string][]string) teamCandidate {

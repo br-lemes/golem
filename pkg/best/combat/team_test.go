@@ -3,6 +3,8 @@ package combat
 import (
 	"encoding/json"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +12,79 @@ import (
 	"github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestTeamUnownedEquipmentCountsSharedStock(t *testing.T) {
+	members := []TeamMember{
+		{
+			Equipment: map[string]string{
+				"weapon": "sword",
+				"ring1":  "ring",
+				"ring2":  "ring",
+			},
+			Utilities: map[string]string{"utility1": "potion"},
+		},
+		{
+			Equipment: map[string]string{"weapon": "sword"},
+			Utilities: map[string]string{
+				"utility1": "potion",
+				"utility2": "elixir",
+			},
+		},
+	}
+	owned := map[string]int{"sword": 1, "ring": 2, "potion": 1}
+	got := teamUnownedEquipment(members, owned)
+	want := []string{"elixir", "sword"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unowned = %v, want %v", got, want)
+	}
+	if owned["sword"] != 1 || owned["potion"] != 1 {
+		t.Fatalf("owned stock was changed: %v", owned)
+	}
+	owned["sword"] = 2
+	owned["elixir"] = 1
+	got = teamUnownedEquipment(members, owned)
+	if len(got) != 0 {
+		t.Fatalf("unexpected unowned equipment: %v", got)
+	}
+}
+
+func TestFindTeamReportsUnownedEquipmentWithAll(t *testing.T) {
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{{Code: "copper_dagger", Quantity: 1}}, nil
+	}
+	characters := []schemas.CharacterSchema{
+		{Name: "one", Level: 1},
+		{Name: "two", Level: 1},
+	}
+	monster := schemas.MonsterSchema{
+		Code:  "test",
+		Type:  "boss",
+		Level: 1,
+		Hp:    10,
+	}
+	result, err := FindTeam(characters, monster, FightOptions{
+		All: true,
+		Use: []string{"copper_dagger"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Characters) != 2 || result.Characters[0].Equipment["weapon"] != "copper_dagger" || result.Characters[1].Equipment["weapon"] != "copper_dagger" {
+		t.Fatalf("team equipment = %+v", result.Characters)
+	}
+	if !slices.Contains(result.Unowned, "copper_dagger") {
+		t.Fatalf("unowned equipment = %v", result.Unowned)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"unowned_equipment"`) {
+		t.Fatalf("unowned equipment missing from JSON: %s", data)
+	}
+}
 
 func TestFindTeamUsesSharedEquipment(t *testing.T) {
 	original := account.BankItems
@@ -45,6 +120,9 @@ func TestFindTeamUsesSharedEquipment(t *testing.T) {
 	}
 	if weapons != 1 {
 		t.Fatalf("assigned %d copies of the sword", weapons)
+	}
+	if len(result.Unowned) != 0 {
+		t.Fatalf("unexpected unowned equipment: %v", result.Unowned)
 	}
 }
 
