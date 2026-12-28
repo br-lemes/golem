@@ -2,15 +2,14 @@ package cmd
 
 import (
 	"fmt"
-	"maps"
 	"strconv"
 
 	"github.com/br-lemes/golem/pkg/account"
-	"github.com/br-lemes/golem/pkg/best"
 	"github.com/br-lemes/golem/pkg/best/combat"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/console"
+	"github.com/br-lemes/golem/pkg/fight"
 	"github.com/br-lemes/golem/pkg/parser"
 	"github.com/br-lemes/golem/pkg/schemas"
 	"github.com/br-lemes/golem/pkg/utils"
@@ -21,7 +20,6 @@ type bestCombatFlags struct {
 	All                     bool     `flag:"all" desc:"Include all equippable equipment, even if not owned"`
 	AllowDuplicateAdeptRing bool     `flag:"allow-duplicate-adept-ring" desc:"Allow using ring_of_the_adept twice"`
 	AllowUnsafe             bool     `flag:"allow-unsafe" desc:"Allow saving loadouts with simulated winrate below 100%"`
-	Full                    bool     `flag:"full" desc:"Show the complete final equipment"`
 	Level                   []string `flag:"level" desc:"Fake character level (1-50); repeat for each character"`
 	LevelPruning            bool     `flag:"level-pruning" desc:"Exclude older equipment using an optional level threshold"`
 	Loadout                 bool     `flag:"loadout" desc:"Output the selected loadout in simulation file format"`
@@ -210,22 +208,7 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 		if result.Winrate < 100 && !flags.AllowUnsafe {
 			return fmt.Errorf("cannot save loadout with simulated winrate %.2f%%; use --allow-unsafe to save it anyway", result.Winrate)
 		}
-		return console.Auto(bestFightLoadout(best.Result{
-			Level:          result.Level,
-			FinalEquipment: result.FinalEquipment,
-		}))
-	}
-	if flags.Full {
-		result.Equipment = make(map[string]string)
-		result.Utilities = make(map[string]string)
-		for slot, code := range result.FinalEquipment {
-			switch slot {
-			case "utility1", "utility2":
-				result.Utilities[slot] = code
-			default:
-				result.Equipment[slot] = code
-			}
-		}
+		return console.Auto([]schemas.FakeCharacterSchema{bestCombatLoadout(result.Level, result.Equipment)})
 	}
 	return console.Auto(result)
 }
@@ -233,16 +216,23 @@ func bestCombatRun(monster string, characters []schemas.CharacterSchema, simulat
 func bestCombatTeamLoadout(characters []schemas.CharacterSchema, result combat.TeamResult) []schemas.FakeCharacterSchema {
 	loadout := make([]schemas.FakeCharacterSchema, 0, len(characters))
 	for i, member := range result.Characters {
-		slots := make(map[string]string, len(member.Equipment)+len(member.Utilities))
-		maps.Copy(slots, member.Equipment)
-		maps.Copy(slots, member.Utilities)
-		character := bestFightLoadout(best.Result{
-			Level:          characters[i].Level,
-			FinalEquipment: slots,
-		})
-		loadout = append(loadout, character[0])
+		loadout = append(loadout, bestCombatLoadout(characters[i].Level, member.Equipment))
 	}
 	return loadout
+}
+
+func bestCombatLoadout(level int, equipment map[string]string) schemas.FakeCharacterSchema {
+	character := schemas.FakeCharacterSchema{Level: level}
+	for slot, code := range equipment {
+		if code == "" {
+			continue
+		}
+		fight.SetSlot(&character, slot, code)
+		if slot == "utility1" || slot == "utility2" {
+			fight.SetQuantity(&character, slot, bestFightUtilityQuantity)
+		}
+	}
+	return character
 }
 
 func init() {

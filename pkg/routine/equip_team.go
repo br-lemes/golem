@@ -10,7 +10,6 @@ import (
 type TeamEquipment struct {
 	Character schemas.CharacterSchema
 	Equipment map[string]string
-	Utilities map[string]string
 }
 
 func PrepareTeamEquipment(team []TeamEquipment, movement MoveOptions) ([]schemas.CharacterSchema, error) {
@@ -78,7 +77,7 @@ func releaseTeamEquipment(d deps, member TeamEquipment, movement MoveOptions) (s
 			return character, fmt.Errorf("deposit equipment for %s: %w", character.Name, err)
 		}
 	}
-	utilitySlots := changedUtilitySlots(character, member.Utilities)
+	utilitySlots := changedUtilitySlots(character, teamUtilities(member.Equipment))
 	if len(utilitySlots) > 0 {
 		character, err = clearUtilities(d, character, utilitySlots, movement)
 		if err != nil {
@@ -96,7 +95,7 @@ func EquipTeamMember(member TeamEquipment, movement MoveOptions) (schemas.Charac
 func equipTeamMember(d deps, member TeamEquipment, movement MoveOptions) (schemas.CharacterSchema, error) {
 	equipments := make([]schemas.EquipSchema, 0, len(member.Equipment))
 	for slot, code := range member.Equipment {
-		if code != "" {
+		if code != "" && slot != "utility1" && slot != "utility2" {
 			equipments = append(equipments, schemas.EquipSchema{
 				Code: code,
 				Slot: slot,
@@ -105,12 +104,23 @@ func equipTeamMember(d deps, member TeamEquipment, movement MoveOptions) (schema
 	}
 	character, err := equip(d, member.Character.Name, equipments, EquipOptions{
 		Movement:  movement,
-		Utilities: member.Utilities,
+		Utilities: teamUtilities(member.Equipment),
 	})
 	if err != nil {
 		return character, fmt.Errorf("equip %s: %w", member.Character.Name, err)
 	}
 	return character, nil
+}
+
+func teamUtilities(equipment map[string]string) map[string]string {
+	utilities := make(map[string]string, 2)
+	for _, slot := range []string{"utility1", "utility2"} {
+		code, ok := equipment[slot]
+		if ok {
+			utilities[slot] = code
+		}
+	}
+	return utilities
 }
 
 func teamUnequips(character schemas.CharacterSchema, desired map[string]string) []schemas.UnequipSchema {

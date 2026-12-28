@@ -1,8 +1,10 @@
 package combat
 
 import (
+	"encoding/json"
 	"errors"
 	"math/rand"
+	"slices"
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/account"
@@ -12,6 +14,48 @@ import (
 	groupfight "github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestNormalizeLoadoutSlots(t *testing.T) {
+	equipment := map[string]string{
+		"weapon":   "mithril_sword",
+		"utility2": "health_potion",
+	}
+	normalizeLoadoutSlots(equipment)
+	if equipment["weapon"] != "mithril_sword" {
+		t.Fatalf("weapon = %q", equipment["weapon"])
+	}
+	for _, slot := range append(slices.Clone(simulationBestSlots), simulationBestUtilitySlots...) {
+		_, ok := equipment[slot]
+		if !ok {
+			t.Fatalf("missing slot %s", slot)
+		}
+	}
+	if equipment["utility1"] != "" || equipment["utility2"] != "health_potion" {
+		t.Fatalf("utilities = %v", equipment)
+	}
+	data, err := json.Marshal(Result{Equipment: equipment})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]json.RawMessage
+	err = json.Unmarshal(data, &decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slots map[string]string
+	err = json.Unmarshal(decoded["equipment"], &slots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := slots["utility1"]
+	if !ok || slots["utility2"] != "health_potion" {
+		t.Fatalf("serialized equipment = %s", decoded["equipment"])
+	}
+	_, ok = decoded["utilities"]
+	if ok {
+		t.Fatal("utilities must not be serialized separately")
+	}
+}
 
 func TestFindFightByNameUsesAccount(t *testing.T) {
 	originalCharacters, originalBank := account.Characters, account.BankItems
@@ -38,15 +82,15 @@ func TestFindFightByNameUsesAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.FinalEquipment["weapon"] != "mithril_sword" {
-		t.Fatalf("equipment = %v", result.FinalEquipment)
+	if result.Equipment["weapon"] != "mithril_sword" {
+		t.Fatalf("equipment = %v", result.Equipment)
 	}
 	result, err = FindFightByName("alice", *monster, FightOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.FinalEquipment["weapon"] != "iron_sword" {
-		t.Fatalf("equipment = %v", result.FinalEquipment)
+	if result.Equipment["weapon"] != "iron_sword" {
+		t.Fatalf("equipment = %v", result.Equipment)
 	}
 	_, err = FindFightByName("ALICE", *monster, FightOptions{})
 	if err == nil {

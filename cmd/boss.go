@@ -179,10 +179,6 @@ Arguments:
 				equipment[i] = routine.TeamEquipment{
 					Character: charMap[characterName],
 					Equipment: result.Characters[i].Equipment,
-					Utilities: map[string]string{
-						"utility1": result.Characters[i].Utilities["utility1"],
-						"utility2": result.Characters[i].Utilities["utility2"],
-					},
 				}
 			}
 			released, err := routine.PrepareTeamEquipment(equipment, movement)
@@ -289,7 +285,7 @@ func bossApplyCombatResult(result combat.TeamResult, options []fightOptions, fla
 	}
 	required := false
 	for _, member := range result.Characters {
-		required = required || member.Utilities["utility1"] != "" || member.Utilities["utility2"] != ""
+		required = required || member.Equipment["utility1"] != "" || member.Equipment["utility2"] != ""
 	}
 	if required && !flags.UseUtilities {
 		return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
@@ -302,8 +298,8 @@ func bossApplyCombatResult(result combat.TeamResult, options []fightOptions, fla
 	}
 	if required {
 		for i, member := range result.Characters {
-			options[i].Utility1 = member.Utilities["utility1"]
-			options[i].Utility2 = member.Utilities["utility2"]
+			options[i].Utility1 = member.Equipment["utility1"]
+			options[i].Utility2 = member.Equipment["utility2"]
 		}
 	}
 	return nil

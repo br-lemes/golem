@@ -25,7 +25,6 @@ func TestBestCombatCommand(t *testing.T) {
 		"all",
 		"level",
 		"level-pruning",
-		"full",
 		"allow-duplicate-adept-ring",
 		"without",
 		"with",
@@ -87,8 +86,10 @@ func TestBestCombatTeamLoadout(t *testing.T) {
 	result := combat.TeamResult{
 		Characters: []combat.TeamMember{
 			{
-				Equipment: map[string]string{"weapon": "mithril_sword"},
-				Utilities: map[string]string{"utility2": "health_potion"},
+				Equipment: map[string]string{
+					"weapon":   "mithril_sword",
+					"utility2": "health_potion",
+				},
 			},
 			{
 				Equipment: map[string]string{"rune": "healing_aura_rune"},

@@ -195,8 +195,8 @@ func TestBossApplyCombatResult(t *testing.T) {
 	result := combat.TeamResult{
 		Winrate: 98,
 		Characters: []combat.TeamMember{
-			{Utilities: map[string]string{"utility1": "health_potion"}},
-			{Utilities: map[string]string{"utility2": "fire_res_potion"}},
+			{Equipment: map[string]string{"utility1": "health_potion"}},
+			{Equipment: map[string]string{"utility2": "fire_res_potion"}},
 		},
 	}
 	options := make([]fightOptions, 2)

@@ -17,15 +17,15 @@ func TestTeamUnownedEquipmentCountsSharedStock(t *testing.T) {
 	members := []TeamMember{
 		{
 			Equipment: map[string]string{
-				"weapon": "sword",
-				"ring1":  "ring",
-				"ring2":  "ring",
+				"weapon":   "sword",
+				"ring1":    "ring",
+				"ring2":    "ring",
+				"utility1": "potion",
 			},
-			Utilities: map[string]string{"utility1": "potion"},
 		},
 		{
-			Equipment: map[string]string{"weapon": "sword"},
-			Utilities: map[string]string{
+			Equipment: map[string]string{
+				"weapon":   "sword",
 				"utility1": "potion",
 				"utility2": "elixir",
 			},

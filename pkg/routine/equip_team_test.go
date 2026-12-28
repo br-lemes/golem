@@ -29,6 +29,98 @@ func TestTeamUnequipsChangedAndEmptySlots(t *testing.T) {
 	}
 }
 
+func TestTeamUtilitiesPreserveEmptyAndMissingSlots(t *testing.T) {
+	equipment := map[string]string{
+		"weapon":   "iron_sword",
+		"utility1": "",
+		"utility2": "health_potion",
+	}
+	got := teamUtilities(equipment)
+	want := map[string]string{"utility1": "", "utility2": "health_potion"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("utilities = %v, want %v", got, want)
+	}
+	character := schemas.CharacterSchema{
+		Utility1Slot: "small_health_potion",
+		Utility2Slot: "health_potion",
+	}
+	slots := changedUtilitySlots(character, got)
+	if !reflect.DeepEqual(slots, []string{"utility1"}) {
+		t.Fatalf("changed slots = %v, want utility1", slots)
+	}
+	delete(equipment, "utility1")
+	slots = changedUtilitySlots(character, teamUtilities(equipment))
+	if len(slots) != 0 {
+		t.Fatalf("missing slot should remain unchanged: %v", slots)
+	}
+}
+
+func TestEquipTeamMemberSkipsUtilityEquipment(t *testing.T) {
+	character := schemas.CharacterSchema{
+		Name:         "hero",
+		Level:        50,
+		WeaponSlot:   "iron_sword",
+		Utility1Slot: "health_potion",
+	}
+	member := TeamEquipment{
+		Character: character,
+		Equipment: map[string]string{
+			"weapon":   "iron_sword",
+			"utility1": "health_potion",
+			"utility2": "",
+		},
+	}
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+	}
+	result, err := equipTeamMember(d, member, MoveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Utility1Slot != "health_potion" || member.Equipment["utility1"] != "health_potion" {
+		t.Fatalf("utility was changed: result=%v, equipment=%v", result.Utility1Slot, member.Equipment)
+	}
+}
+
+func TestReleaseTeamEquipmentClearsOnlyChangedUtility(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Utility1Slot = "small_health_potion"
+	character.Utility1SlotQuantity = 5
+	character.Utility2Slot = "health_potion"
+	character.Utility2SlotQuantity = 3
+	member := TeamEquipment{
+		Character: character,
+		Equipment: map[string]string{
+			"utility1": "",
+			"utility2": "health_potion",
+		},
+	}
+	calls := 0
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+		myActionUnequip: func(_ string, slots []schemas.UnequipSchema) (schemas.EquipmentTransactionSchema, error) {
+			calls++
+			if len(slots) != 1 || slots[0].Slot != "utility1" || *slots[0].Quantity != 5 {
+				t.Fatalf("unexpected unequips: %v", slots)
+			}
+			character.Utility1Slot = ""
+			character.Utility1SlotQuantity = 0
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	result, err := releaseTeamEquipment(d, member, MoveOptions{NoTeleport: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || result.Utility1Slot != "" || result.Utility2Slot != "health_potion" {
+		t.Fatalf("unexpected utilities after %d unequips: %+v", calls, result)
+	}
+}
+
 func TestEquipTeamSwapsItemsBetweenMembers(t *testing.T) {
 	characters := map[string]schemas.CharacterSchema{
 		"one": {

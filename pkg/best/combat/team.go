@@ -37,7 +37,6 @@ type TeamMember struct {
 	Position                  int                `json:"position"`
 	Name                      string             `json:"name"`
 	Equipment                 map[string]string  `json:"equipment"`
-	Utilities                 map[string]string  `json:"utilities,omitempty"`
 	AverageUtilityConsumption map[string]float64 `json:"average_utility_consumption,omitempty"`
 	AverageFinalHP            float64            `json:"average_final_hp"`
 	Threat                    int                `json:"threat"`
@@ -148,14 +147,16 @@ func teamUnownedEquipment(characters []TeamMember, owned map[string]int) []strin
 	required := make(map[string]int)
 	unowned := make(map[string]bool)
 	for _, character := range characters {
-		for _, code := range character.Equipment {
-			if code != "" {
-				required[code]++
+		for slot, code := range character.Equipment {
+			if code == "" {
+				continue
 			}
-		}
-		for _, code := range character.Utilities {
-			if code != "" && owned[code] < 1 {
-				unowned[code] = true
+			if slot == "utility1" || slot == "utility2" {
+				if owned[code] < 1 {
+					unowned[code] = true
+				}
+			} else {
+				required[code]++
 			}
 		}
 	}
@@ -654,11 +655,11 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 	}
 	for i, loadout := range loadouts {
 		wisdom, prospecting := simulationLoadoutMeta(search.characters[i], loadout)
+		normalizeLoadoutSlots(loadout)
 		member := TeamMember{
 			Position:       i + 1,
 			Name:           search.characters[i].Name,
-			Equipment:      make(map[string]string),
-			Utilities:      make(map[string]string),
+			Equipment:      loadout,
 			Defeats:        metrics[i].Defeats,
 			AverageFinalHP: finalHP[i],
 			Threat:         fighters[i].Stats.Threat,
@@ -682,16 +683,6 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 				*result.XPPerSecond += *member.XPPerSecond
 				*result.GoldPerSecond += *member.GoldPerSecond
 				*result.ProspectingEfficiency += *member.ProspectingEfficiency
-			}
-		}
-		for slot, code := range loadout {
-			if code == "" {
-				continue
-			}
-			if slot == "utility1" || slot == "utility2" {
-				member.Utilities[slot] = code
-			} else {
-				member.Equipment[slot] = code
 			}
 		}
 		for slot, code := range metrics[i].UtilityCodes {

@@ -46,12 +46,8 @@ type Result struct {
 	Unowned                   []string           `json:"unowned_equipment,omitempty"`
 	ContextScore              int                `json:"-"`
 	Equipment                 map[string]string  `json:"equipment"`
-	Utilities                 map[string]string  `json:"utilities,omitempty"`
 	AverageUtilityConsumption map[string]float64 `json:"average_utility_consumption,omitempty"`
 	Validation                float32            `json:"validation"`
-	// FinalEquipment is the complete final loadout. It is kept out of the
-	// serialized result so existing commands continue to expose only changes.
-	FinalEquipment map[string]string `json:"-"`
 }
 
 var simulationBestSlots = []string{
@@ -408,9 +404,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	if fixed["artifact1"] == "" && fixed["artifact2"] == "" && fixed["artifact3"] == "" {
 		current = alignSimulationArtifacts(character, current)
 	}
-	original := characterSlots(character)
-	equipment := simulationEquipmentChanges(current, original)
-	utilities := simulationUtilityChanges(current, character)
+	normalizeLoadoutSlots(current)
 	result := Result{
 		Level:                     character.Level,
 		Winrate:                   best.Winrate,
@@ -429,20 +423,12 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		Wisdom:                    best.Wisdom,
 		Prospecting:               best.Prospecting,
 		Focus:                     focus,
-		Equipment:                 equipment,
-		Utilities:                 utilities,
+		Equipment:                 current,
 		AverageUtilityConsumption: simulationUtilityConsumption(character.Level, current, monster),
 		Validation:                validateSimulationLoadout(character.Level, current, monster),
-		FinalEquipment:            maps.Clone(current),
 	}
 	seenUnowned := make(map[string]bool)
-	for _, code := range equipment {
-		if code != "" && !ownedCodes[code] && !seenUnowned[code] {
-			result.Unowned = append(result.Unowned, code)
-			seenUnowned[code] = true
-		}
-	}
-	for _, code := range utilities {
+	for _, code := range current {
 		if code != "" && !ownedCodes[code] && !seenUnowned[code] {
 			result.Unowned = append(result.Unowned, code)
 			seenUnowned[code] = true
@@ -460,28 +446,19 @@ func limitAdeptRing(heuristic map[string]string) {
 	}
 }
 
-func simulationEquipmentChanges(current, original map[string]string) map[string]string {
-	changes := make(map[string]string)
+func normalizeLoadoutSlots(slots map[string]string) {
 	for _, slot := range simulationBestSlots {
-		if current[slot] != "" && current[slot] != original[slot] {
-			changes[slot] = current[slot]
+		_, exists := slots[slot]
+		if !exists {
+			slots[slot] = ""
 		}
 	}
-	return changes
-}
-
-func simulationUtilityChanges(current map[string]string, character schemas.CharacterSchema) map[string]string {
-	original := map[string]string{
-		"utility1": character.Utility1Slot,
-		"utility2": character.Utility2Slot,
-	}
-	changes := make(map[string]string)
 	for _, slot := range simulationBestUtilitySlots {
-		if current[slot] != original[slot] {
-			changes[slot] = current[slot]
+		_, exists := slots[slot]
+		if !exists {
+			slots[slot] = ""
 		}
 	}
-	return changes
 }
 
 // alignSimulationArtifacts assigns the already-selected artifact set to

@@ -24,8 +24,8 @@ func TestFindSoloUsesRequiredSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.FinalEquipment["utility2"] != "health_boost_potion" || result.FinalEquipment["ring2"] != "mithril_ring" {
-		t.Fatalf("equipment = %v", result.FinalEquipment)
+	if result.Equipment["utility2"] != "health_boost_potion" || result.Equipment["ring2"] != "mithril_ring" {
+		t.Fatalf("equipment = %v", result.Equipment)
 	}
 	if result.AverageUtilityConsumption["health_boost_potion"] != 1 {
 		t.Fatalf("consumption = %v", result.AverageUtilityConsumption)
@@ -83,7 +83,7 @@ func TestFindTeamUsesRequiredSlots(t *testing.T) {
 		if member.Equipment["ring1"] == "mithril_ring" {
 			rings++
 		}
-		if member.Utilities["utility1"] != "health_boost_potion" {
+		if member.Equipment["utility1"] != "health_boost_potion" {
 			t.Fatalf("required utility missing: %+v", result.Characters)
 		}
 	}
@@ -358,8 +358,8 @@ func TestFindTeamUsesDifferentTargetedUtilities(t *testing.T) {
 		"health_splash_potion",
 		"health_potion",
 	} {
-		if result.Characters[i].Utilities["utility1"] != code {
-			t.Fatalf("character %d utilities = %v", i+1, result.Characters[i].Utilities)
+		if result.Characters[i].Equipment["utility1"] != code {
+			t.Fatalf("character %d utilities = %v", i+1, result.Characters[i].Equipment)
 		}
 	}
 }
