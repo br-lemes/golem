@@ -24,7 +24,7 @@ func TestFindSoloUsesRequiredSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Equipment["utility2"] != "health_boost_potion" || result.Equipment["ring2"] != "mithril_ring" {
+	if result.Equipment["utility2"] != "health_boost_potion" || result.Equipment["ring1"] != "mithril_ring" {
 		t.Fatalf("equipment = %v", result.Equipment)
 	}
 	if result.AverageUtilityConsumption["health_boost_potion"] != 1 {
@@ -89,6 +89,43 @@ func TestFindTeamUsesRequiredSlots(t *testing.T) {
 	}
 	if rings != 1 {
 		t.Fatalf("required rings = %d", rings)
+	}
+}
+
+func TestFindTeamSortsRequiredEquivalentSlots(t *testing.T) {
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{
+			{Code: "mithril_sword", Quantity: 1},
+			{Code: "mithril_ring", Quantity: 1},
+			{Code: "life_crystal", Quantity: 1},
+			{Code: "health_boost_potion", Quantity: 1},
+		}, nil
+	}
+	characters := []schemas.CharacterSchema{{Level: 40}}
+	monster := schemas.MonsterSchema{
+		Code:  "test",
+		Type:  "boss",
+		Level: 1,
+		Hp:    10,
+	}
+	result, err := FindTeam(characters, monster, FightOptions{
+		Use: []string{
+			"mithril_ring@2",
+			"life_crystal@3",
+			"health_boost_potion@2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equipment := result.Characters[0].Equipment
+	if equipment["ring1"] != "mithril_ring" || equipment["artifact1"] != "life_crystal" {
+		t.Fatalf("equivalent slots were not sorted: %v", equipment)
+	}
+	if equipment["utility2"] != "health_boost_potion" {
+		t.Fatalf("utility slot was not preserved: %v", equipment)
 	}
 }
 

@@ -2,6 +2,7 @@ package combat
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -12,6 +13,33 @@ import (
 	"github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestTeamSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "order_team",
+			Type:  "boss",
+			Level: 1,
+			Hp:    10,
+		},
+		cache: make(map[string]teamScore),
+	}
+	first := []map[string]string{{
+		"weapon":    "mithril_sword",
+		"ring1":     "mithril_ring",
+		"artifact1": "altar_totem",
+		"artifact2": "life_crystal",
+	}}
+	second := []map[string]string{maps.Clone(first[0])}
+	second[0]["ring1"], second[0]["ring2"] = "", second[0]["ring1"]
+	second[0]["artifact1"], second[0]["artifact2"] = second[0]["artifact2"], second[0]["artifact1"]
+	fresh := search.evaluate(first, 10)
+	cached := search.evaluate(second, 10)
+	if len(search.cache) != 1 || fresh != cached {
+		t.Fatalf("team cache mismatch: fresh=%+v cached=%+v", fresh, cached)
+	}
+}
 
 func TestTeamUnownedEquipmentCountsSharedStock(t *testing.T) {
 	members := []TeamMember{

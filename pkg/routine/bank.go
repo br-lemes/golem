@@ -50,7 +50,13 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 	needsFood := !opts.NoFood && foodCheck(character, opts.Food, bankQty)
 	needsSpace := totalItems(character)+5 >= character.InventoryMaxItems
 	needsReserve := needsUtilityReserve(character, opts, plan)
-	if !needsSpace && !needsUtility && !needsFood && !needsReserve && (opts.Movement.NoTeleport || !needsTravelPotions(character, bankQty)) {
+	atBank := characterAtBank(character)
+	needsTravel := atBank && !opts.Movement.NoTeleport && needsTravelPotions(character, bankQty)
+	if atBank {
+		needsUtility = needsUtility || needsUtilityTopUp(character, opts, bankQty)
+		needsFood = needsFood || needsFoodTopUp(character, opts, plan, bankQty)
+	}
+	if !needsSpace && !needsUtility && !needsFood && !needsReserve && !needsTravel {
 		return character, nil
 	}
 	character, err = move(d, character, "bank", opts.Movement)
@@ -84,6 +90,23 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 		}
 	}
 	return restockTravelPotion(d, character, opts.Movement)
+}
+
+func needsUtilityTopUp(character schemas.CharacterSchema, opts BankOptions, bankQty map[string]int) bool {
+	for _, slot := range utilitySlots(character, opts.Utility1, opts.Utility2) {
+		if slot.code != "" && bankQty[slot.code] > 0 && (slot.curCode != slot.code || slot.curQty < utilityMaxStack) {
+			return true
+		}
+	}
+	return false
+}
+
+func needsFoodTopUp(character schemas.CharacterSchema, opts BankOptions, plan InventoryPlan, bankQty map[string]int) bool {
+	if opts.NoFood || opts.Food == "" || foodCurrentQty(character) >= plan.FoodQuantity {
+		return false
+	}
+	candidates := foodCandidates(character, opts.Food, bankQty)
+	return len(candidates) > 0 && (!opts.FoodOnly || candidates[0] == opts.Food)
 }
 
 func needsTravelPotions(character schemas.CharacterSchema, bankQty map[string]int) bool {

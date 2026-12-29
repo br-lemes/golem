@@ -18,14 +18,407 @@ func TestTeamUnequipsChangedAndEmptySlots(t *testing.T) {
 		Ring1Slot:  "copper_ring",
 	}
 	desired := map[string]string{"weapon": "iron_sword", "ring1": "iron_ring"}
-	got := teamUnequips(character, desired)
+	team := []TeamEquipment{{
+		Character: character,
+		Equipment: planTeamSlots(character, desired),
+	}}
+	plans, err := planTeamEquipment(team, []schemas.SimpleItemSchema{{
+		Code:     "iron_ring",
+		Quantity: 1,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := plans[0]
 	slots := make([]string, 0, len(got))
 	for _, item := range got {
 		slots = append(slots, item.Slot)
 	}
 	sort.Strings(slots)
-	if !reflect.DeepEqual(slots, []string{"ring1", "shield"}) {
+	if !reflect.DeepEqual(slots, []string{"shield"}) {
 		t.Fatalf("unequip slots = %v", slots)
+	}
+}
+
+func TestTeamEquipmentKeepsEquivalentSlots(t *testing.T) {
+	character := schemas.CharacterSchema{
+		Name:          "hero",
+		Level:         40,
+		Ring2Slot:     "mithril_ring",
+		Artifact1Slot: "life_crystal",
+		Artifact3Slot: "altar_totem",
+	}
+	desired := map[string]string{
+		"ring1":     "mithril_ring",
+		"ring2":     "",
+		"artifact1": "altar_totem",
+		"artifact2": "life_crystal",
+		"artifact3": "",
+	}
+	member := TeamEquipment{
+		Character: character,
+		Equipment: planTeamSlots(character, desired),
+	}
+	plans, err := planTeamEquipment([]TeamEquipment{member}, nil)
+	if err != nil || len(plans[0]) != 0 {
+		t.Fatalf("equivalent equipment release = %v, error = %v", plans, err)
+	}
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+	}
+	result, err := equipTeamMember(d, member, MoveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Ring2Slot != "mithril_ring" || result.Artifact3Slot != "altar_totem" {
+		t.Fatalf("equivalent equipment changed: %+v", result)
+	}
+	if desired["ring1"] != "mithril_ring" || desired["artifact1"] != "altar_totem" {
+		t.Fatalf("desired loadout was modified: %v", desired)
+	}
+}
+
+func TestPlanTeamEquipmentUsesBankBeforeReleasingItems(t *testing.T) {
+	team := []TeamEquipment{
+		{
+			Character: schemas.CharacterSchema{WeaponSlot: "iron_sword"},
+			Equipment: map[string]string{"weapon": "copper_dagger"},
+		},
+		{
+			Character: schemas.CharacterSchema{WeaponSlot: "copper_dagger"},
+			Equipment: map[string]string{"weapon": "iron_sword"},
+		},
+	}
+	plans, err := planTeamEquipment(team, []schemas.SimpleItemSchema{
+		{Code: "iron_sword", Quantity: 1},
+		{Code: "copper_dagger", Quantity: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans[0]) != 0 || len(plans[1]) != 0 {
+		t.Fatalf("available bank stock should avoid early unequips: %v", plans)
+	}
+	plans, err = planTeamEquipment(team, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, slots := range plans {
+		if len(slots) != 1 || slots[0].Slot != "weapon" {
+			t.Fatalf("cross-member swap requires both weapons: %v", plans)
+		}
+	}
+}
+
+func TestPlanTeamEquipmentUsesReleasedEmptySlot(t *testing.T) {
+	team := []TeamEquipment{
+		{
+			Character: schemas.CharacterSchema{WeaponSlot: "iron_sword"},
+			Equipment: map[string]string{"weapon": ""},
+		},
+		{
+			Character: schemas.CharacterSchema{WeaponSlot: "copper_dagger"},
+			Equipment: map[string]string{"weapon": "iron_sword"},
+		},
+	}
+	plans, err := planTeamEquipment(team, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans[0]) != 1 || plans[0][0].Slot != "weapon" || len(plans[1]) != 0 {
+		t.Fatalf("unexpected release plan: %v", plans)
+	}
+}
+
+func TestPlanTeamEquipmentReleasesOnlyMissingCopies(t *testing.T) {
+	team := []TeamEquipment{
+		{
+			Character: schemas.CharacterSchema{Ring1Slot: "mithril_ring"},
+			Equipment: map[string]string{"ring1": "gold_ring"},
+		},
+		{
+			Character: schemas.CharacterSchema{Ring1Slot: "mithril_ring"},
+			Equipment: map[string]string{"ring1": "gold_ring"},
+		},
+		{
+			Equipment: map[string]string{"ring1": "mithril_ring"},
+		},
+	}
+	plans, err := planTeamEquipment(team, []schemas.SimpleItemSchema{{
+		Code:     "gold_ring",
+		Quantity: 2,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans[0])+len(plans[1]) != 1 || len(plans[2]) != 0 {
+		t.Fatalf("expected exactly one released ring: %v", plans)
+	}
+}
+
+func TestPlanTeamEquipmentRejectsMissingCopies(t *testing.T) {
+	team := []TeamEquipment{{
+		Equipment: map[string]string{
+			"ring1": "mithril_ring",
+			"ring2": "mithril_ring",
+		},
+	}}
+	_, err := planTeamEquipment(team, []schemas.SimpleItemSchema{{
+		Code:     "mithril_ring",
+		Quantity: 1,
+	}})
+	if err == nil {
+		t.Fatal("expected insufficient stock error")
+	}
+}
+
+func TestPrepareTeamEquipmentKeepsReplacedItemWhenBankHasReplacement(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Level = 40
+	character.WeaponSlot = "iron_sword"
+	team := []TeamEquipment{{
+		Character: character,
+		Equipment: map[string]string{"weapon": "mithril_sword"},
+	}}
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return []schemas.SimpleItemSchema{{
+				Code:     "mithril_sword",
+				Quantity: 1,
+			}}, nil
+		},
+		myActionUnequip: func(string, []schemas.UnequipSchema) (schemas.EquipmentTransactionSchema, error) {
+			t.Fatal("weapon should remain equipped until the replacement")
+			return schemas.EquipmentTransactionSchema{}, nil
+		},
+	}
+	prepared, err := prepareTeamEquipment(d, team, MoveOptions{NoTeleport: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared[0].Character.WeaponSlot != "iron_sword" {
+		t.Fatalf("weapon was unequipped: %+v", prepared[0].Character)
+	}
+}
+
+func TestReadyTeamDoesNotRepeatPreparationActions(t *testing.T) {
+	items := []schemas.InventorySlotSchema{
+		{Code: "apple", Quantity: 30},
+		{Code: "health_potion", Quantity: 20},
+	}
+	character := schemas.CharacterSchema{
+		Name:                 "hero",
+		Level:                40,
+		Hp:                   1000,
+		MaxHp:                1000,
+		X:                    7,
+		Y:                    1,
+		Layer:                "underground",
+		InventoryMaxItems:    100,
+		Inventory:            &items,
+		WeaponSlot:           "mithril_sword",
+		Ring2Slot:            "mithril_ring",
+		Artifact3Slot:        "altar_totem",
+		Utility1Slot:         "health_potion",
+		Utility1SlotQuantity: 99,
+	}
+	team := []TeamEquipment{{
+		Character: character,
+		Equipment: map[string]string{
+			"weapon":    "mithril_sword",
+			"ring1":     "mithril_ring",
+			"artifact1": "altar_totem",
+			"utility1":  "health_potion",
+			"utility2":  "",
+		},
+	}}
+	bankReads := 0
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			bankReads++
+			return []schemas.SimpleItemSchema{
+				{Code: "health_potion", Quantity: 100},
+				{Code: "recall_potion", Quantity: 10},
+				{Code: "forest_bank_potion", Quantity: 10},
+			}, nil
+		},
+	}
+	movement := MoveOptions{}
+	prepared, err := prepareTeamEquipment(d, team, movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bankReads != 0 {
+		t.Fatalf("team preparation queried the bank %d times", bankReads)
+	}
+	character, err = equipTeamMember(d, prepared[0], movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	character, err = inventory(d, nil, character, []string{"food"}, movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	character, err = bank(d, character, BankOptions{
+		Movement: movement,
+		Food:     "auto",
+		Utility1: "health_potion",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	character, err = hp(d, character, HpOptions{MinHP: 1000, UseFood: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	character, err = move(d, character, "sonnengott", movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if character.X != 7 || character.Y != 1 || character.Layer != "underground" {
+		t.Fatalf("character moved away from the raid: %+v", character)
+	}
+	if character.Utility1SlotQuantity != 99 {
+		t.Fatalf("utility was topped up: %d", character.Utility1SlotQuantity)
+	}
+}
+
+func TestPrepareTeamUsesOwnInventoryWithoutBankTrip(t *testing.T) {
+	items := []schemas.InventorySlotSchema{{Code: "mithril_sword", Quantity: 1}}
+	character := schemas.CharacterSchema{
+		Name:              "hero",
+		Level:             40,
+		Hp:                1000,
+		InventoryMaxItems: 100,
+		Inventory:         &items,
+	}
+	team := []TeamEquipment{{
+		Character: character,
+		Equipment: map[string]string{"weapon": "mithril_sword"},
+	}}
+	equips := 0
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return nil, nil
+		},
+		myActionEquip: func(_ string, equipment []schemas.EquipSchema) (schemas.EquipmentTransactionSchema, error) {
+			equips++
+			if len(equipment) != 1 || equipment[0].Code != "mithril_sword" {
+				t.Fatalf("unexpected equipment: %v", equipment)
+			}
+			character.WeaponSlot = "mithril_sword"
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	movement := MoveOptions{NoTeleport: true}
+	prepared, err := prepareTeamEquipment(d, team, movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := equipTeamMember(d, prepared[0], movement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if equips != 1 || result.WeaponSlot != "mithril_sword" {
+		t.Fatalf("equipment = %q, equip calls = %d", result.WeaponSlot, equips)
+	}
+}
+
+func TestPrepareTeamKeepsUnneededUnequippedItemInInventory(t *testing.T) {
+	character := schemas.CharacterSchema{
+		Name:              "hero",
+		Level:             40,
+		Hp:                1000,
+		InventoryMaxItems: 100,
+		WeaponSlot:        "iron_sword",
+	}
+	team := []TeamEquipment{{
+		Character: character,
+		Equipment: map[string]string{"weapon": ""},
+	}}
+	d := deps{
+		characters: func(string) (schemas.CharacterSchema, error) {
+			return character, nil
+		},
+		myActionUnequip: func(_ string, slots []schemas.UnequipSchema) (schemas.EquipmentTransactionSchema, error) {
+			if len(slots) != 1 || slots[0].Slot != "weapon" {
+				t.Fatalf("unexpected slots: %v", slots)
+			}
+			character.WeaponSlot = ""
+			character.Inventory = &[]schemas.InventorySlotSchema{{
+				Code:     "iron_sword",
+				Quantity: 1,
+			}}
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	prepared, err := prepareTeamEquipment(d, team, MoveOptions{NoTeleport: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared[0].Character.WeaponSlot != "" || inventoryItemQuantity(prepared[0].Character, "iron_sword") != 1 {
+		t.Fatalf("character = %+v", prepared[0].Character)
+	}
+}
+
+func TestPrepareTeamDepositsInventoryNeededByAnotherMember(t *testing.T) {
+	donor := clearUtilitiesTestCharacter()
+	donor.Name = "donor"
+	donor.Inventory = &[]schemas.InventorySlotSchema{{
+		Code:     "mithril_sword",
+		Quantity: 1,
+	}}
+	receiver := clearUtilitiesTestCharacter()
+	receiver.Name = "receiver"
+	team := []TeamEquipment{
+		{
+			Character: donor,
+			Equipment: map[string]string{},
+		},
+		{
+			Character: receiver,
+			Equipment: map[string]string{"weapon": "mithril_sword"},
+		},
+	}
+	bankItems := []schemas.SimpleItemSchema{}
+	deposits := 0
+	d := deps{
+		characters: func(name string) (schemas.CharacterSchema, error) {
+			if name == "donor" {
+				return donor, nil
+			}
+			return receiver, nil
+		},
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return bankItems, nil
+		},
+		myActionBankDepositItem: func(name string, items []schemas.SimpleItemSchema) (schemas.BankItemTransactionSchema, error) {
+			deposits++
+			if name != "donor" || len(items) != 1 || items[0].Code != "mithril_sword" {
+				t.Fatalf("unexpected deposit from %s: %v", name, items)
+			}
+			bankItems = append(bankItems, items...)
+			donor.Inventory = nil
+			return schemas.BankItemTransactionSchema{Character: donor}, nil
+		},
+	}
+	prepared, err := prepareTeamEquipment(d, team, MoveOptions{NoTeleport: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deposits != 1 || prepared[0].Character.Inventory != nil {
+		t.Fatalf("donor inventory = %v, deposits = %d", prepared[0].Character.Inventory, deposits)
 	}
 }
 
@@ -112,7 +505,9 @@ func TestReleaseTeamEquipmentClearsOnlyChangedUtility(t *testing.T) {
 			return schemas.EquipmentTransactionSchema{Character: character}, nil
 		},
 	}
-	result, err := releaseTeamEquipment(d, member, MoveOptions{NoTeleport: true})
+	result, err := releaseTeamEquipment(d, member, nil, false, MoveOptions{
+		NoTeleport: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,13 +635,12 @@ func TestEquipTeamSwapsItemsBetweenMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range team {
-		team[i].Character = result[i]
-		result[i], err = equipTeamMember(d, team[i], movement)
+		result[i].Character, err = equipTeamMember(d, result[i], movement)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if result[0].WeaponSlot != "copper_dagger" || result[1].WeaponSlot != "iron_sword" {
+	if result[0].Character.WeaponSlot != "copper_dagger" || result[1].Character.WeaponSlot != "iron_sword" {
 		t.Fatalf("unexpected equipment: %+v", result)
 	}
 }

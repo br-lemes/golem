@@ -21,7 +21,7 @@ import (
 
 // CACHE_VERSION / ACTION REQUIRED: increment when the fight optimizer or
 // simulation can produce different results for the same inputs.
-const bestFightSimulationCacheVersion = 12
+const bestFightSimulationCacheVersion = 13
 
 type Result struct {
 	Level                     int                `json:"-"`
@@ -42,7 +42,6 @@ type Result struct {
 	Prospecting               int                `json:"-"`
 	Focus                     string             `json:"focus"`
 	FocusScore                float32            `json:"-"`
-	ArtifactOrderScore        int                `json:"-"`
 	Unowned                   []string           `json:"unowned_equipment,omitempty"`
 	ContextScore              int                `json:"-"`
 	Equipment                 map[string]string  `json:"equipment"`
@@ -318,8 +317,6 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		}
 	}
 
-	// The initial equipment is not a search candidate. It is only used later
-	// to format the recommendation and preserve equivalent artifact ordering.
 	current := make(map[string]string)
 	best := Result{Winrate: -1}
 	var bestLoadout map[string]string
@@ -401,10 +398,8 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	if simulationContextUsesWisdom(character, monster) {
 		focus = "wisdom"
 	}
-	if fixed["artifact1"] == "" && fixed["artifact2"] == "" && fixed["artifact3"] == "" {
-		current = alignSimulationArtifacts(character, current)
-	}
 	normalizeLoadoutSlots(current)
+	sortEquivalentSlots(current)
 	result := Result{
 		Level:                     character.Level,
 		Winrate:                   best.Winrate,
@@ -461,46 +456,25 @@ func normalizeLoadoutSlots(slots map[string]string) {
 	}
 }
 
-// alignSimulationArtifacts assigns the already-selected artifact set to
-// slots while preserving the position of artifacts that are still equipped.
-// Artifact slots are interchangeable for combat; this only makes the
-// recommendation stable and avoids needless swaps.
-func alignSimulationArtifacts(character schemas.CharacterSchema, slots map[string]string) map[string]string {
-	result := maps.Clone(slots)
-	original := characterSlots(character)
-	artifactSlots := []string{"artifact1", "artifact2", "artifact3"}
-	for _, slot := range artifactSlots {
-		result[slot] = ""
-	}
-	remaining := make([]string, 0, len(artifactSlots))
-	for _, slot := range artifactSlots {
-		code := slots[slot]
-		if code != "" {
-			remaining = append(remaining, code)
+func sortEquivalentSlots(slots map[string]string) {
+	for _, group := range [][]string{
+		simulationRingSlots,
+		simulationArtifactSlots,
+	} {
+		items := make([]string, 0, len(group))
+		for _, slot := range group {
+			if slots[slot] != "" {
+				items = append(items, slots[slot])
+			}
 		}
-	}
-	for _, slot := range artifactSlots {
-		code := original[slot]
-		for i, candidate := range remaining {
-			if code != "" && candidate == code {
-				result[slot] = candidate
-				remaining = append(remaining[:i], remaining[i+1:]...)
-				break
+		sort.Strings(items)
+		for i, slot := range group {
+			slots[slot] = ""
+			if i < len(items) {
+				slots[slot] = items[i]
 			}
 		}
 	}
-	for _, slot := range artifactSlots {
-		if result[slot] != "" {
-			continue
-		}
-		if len(remaining) > 0 {
-			result[slot] = remaining[0]
-			remaining = remaining[1:]
-		} else {
-			result[slot] = ""
-		}
-	}
-	return result
 }
 
 func keepBestSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result) (map[string]string, Result) {
@@ -590,14 +564,19 @@ func chooseFinalist(character schemas.CharacterSchema, monster schemas.MonsterSc
 }
 
 func simulationLoadoutKey(slots map[string]string) string {
-	keys := make([]string, 0, len(slots))
-	for key := range slots {
+	canonical := maps.Clone(slots)
+	if canonical == nil {
+		canonical = make(map[string]string)
+	}
+	sortEquivalentSlots(canonical)
+	keys := make([]string, 0, len(canonical))
+	for key := range canonical {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	values := make([]string, 0, len(keys))
 	for _, key := range keys {
-		values = append(values, key+"="+slots[key])
+		values = append(values, key+"="+canonical[key])
 	}
 	return strings.Join(values, ",")
 }
@@ -894,7 +873,6 @@ func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, mons
 		XPPerSecond:           float32(performance.XPPerSecond),
 		GoldPerSecond:         float32(performance.GoldPerSecond),
 		Safe:                  pessimistic.Winrate == 100,
-		ArtifactOrderScore:    simulationArtifactOrderScore(character, slots),
 	}
 	result.Wisdom, result.Prospecting = simulationLoadoutMeta(character, slots)
 	if cycleCost > 0 {
@@ -1009,7 +987,6 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 	best := maps.Clone(current)
 	bestScore := evaluateSimulationLoadout(character, monster, best)
 	setSimulationContext(&bestScore, character, monster, best)
-	bestKeep := simulationGroupKeepCount(current, best, slots)
 	var visit func(int, []string)
 	visit = func(pos int, chosen []string) {
 		if pos == len(slots) {
@@ -1022,9 +999,8 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 			}
 			score := evaluateSimulationLoadout(character, monster, candidate)
 			setSimulationContext(&score, character, monster, candidate)
-			keep := simulationGroupKeepCount(current, candidate, slots)
-			if betterSearchScore(score, bestScore) || (!betterSearchScore(bestScore, score) && keep > bestKeep) {
-				best, bestScore, bestKeep = candidate, score, keep
+			if betterSearchScore(score, bestScore) {
+				best, bestScore = candidate, score
 			}
 			return
 		}
@@ -1040,16 +1016,6 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 	for _, slot := range slots {
 		current[slot] = best[slot]
 	}
-}
-
-func simulationGroupKeepCount(original, candidate map[string]string, slots []string) int {
-	kept := 0
-	for _, slot := range slots {
-		if original[slot] != "" && original[slot] == candidate[slot] {
-			kept++
-		}
-	}
-	return kept
 }
 
 func betterSearchScore(a, b Result) bool {
@@ -1071,7 +1037,7 @@ func betterSearchScore(a, b Result) bool {
 	if a.AverageTurns != b.AverageTurns {
 		return a.AverageTurns < b.AverageTurns
 	}
-	return a.ArtifactOrderScore > b.ArtifactOrderScore
+	return false
 }
 
 func betterSimulationScore(a, b Result) bool {
@@ -1086,9 +1052,6 @@ func betterSimulationScore(a, b Result) bool {
 	}
 	if a.Winrate > 0 && b.Winrate > 0 && a.FocusScore != b.FocusScore {
 		return a.FocusScore > b.FocusScore
-	}
-	if a.ArtifactOrderScore != b.ArtifactOrderScore {
-		return a.ArtifactOrderScore > b.ArtifactOrderScore
 	}
 	if a.AverageFinalHP != b.AverageFinalHP {
 		return a.AverageFinalHP > b.AverageFinalHP
@@ -1121,17 +1084,6 @@ func adeptRingLimit(character schemas.CharacterSchema) int {
 		limit = 1
 	}
 	return limit
-}
-
-func simulationArtifactOrderScore(character schemas.CharacterSchema, slots map[string]string) int {
-	original := characterSlots(character)
-	score := 0
-	for _, slot := range []string{"artifact1", "artifact2", "artifact3"} {
-		if original[slot] != "" && original[slot] == slots[slot] {
-			score++
-		}
-	}
-	return score
 }
 
 func simulationContextScore(character schemas.CharacterSchema, monster schemas.MonsterSchema, wisdom, prospecting int) int {

@@ -246,6 +246,9 @@ func utilityInventoryRestock(d deps, character schemas.CharacterSchema, utility1
 		if s.code == "" || (s.curCode != "" && s.curCode != s.code) {
 			continue
 		}
+		if !characterAtBank(character) && s.curCode == s.code && s.curQty >= utilityMinThreshold {
+			continue
+		}
 		quantity := min(utilityMaxStack-s.curQty, inventoryItemQuantity(character, s.code))
 		if quantity <= 0 {
 			continue

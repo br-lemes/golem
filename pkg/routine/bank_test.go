@@ -54,6 +54,104 @@ func TestBankDoesNotRestockTravelPotionsWhenTeleportIsDisabled(t *testing.T) {
 	}
 }
 
+func TestBankDoesNotTravelOnlyForTeleportPotions(t *testing.T) {
+	character := schemas.CharacterSchema{
+		InventoryMaxItems: 100,
+		Layer:             "underground",
+		X:                 7,
+		Y:                 1,
+	}
+	d := deps{
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return []schemas.SimpleItemSchema{{
+				Code:     "recall_potion",
+				Quantity: 5,
+			}}, nil
+		},
+	}
+	result, err := bank(d, character, BankOptions{})
+	if err != nil || result != character {
+		t.Fatalf("bank() = %+v, %v, want unchanged character", result, err)
+	}
+}
+
+func TestBankTopsUpUtilityWhenAlreadyAtBank(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Utility1Slot = "small_health_potion"
+	character.Utility1SlotQuantity = 99
+	withdrawn, equipped := 0, 0
+	d := deps{
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return []schemas.SimpleItemSchema{{
+				Code:     "small_health_potion",
+				Quantity: 10,
+			}}, nil
+		},
+		myActionBankWithdrawItem: func(_ string, items []schemas.SimpleItemSchema) (schemas.BankItemTransactionSchema, error) {
+			withdrawn += items[0].Quantity
+			character.Inventory = &[]schemas.InventorySlotSchema{{
+				Code:     items[0].Code,
+				Quantity: items[0].Quantity,
+			}}
+			return schemas.BankItemTransactionSchema{Character: character}, nil
+		},
+		myActionEquip: func(_ string, items []schemas.EquipSchema) (schemas.EquipmentTransactionSchema, error) {
+			equipped += *items[0].Quantity
+			character.Utility1SlotQuantity += *items[0].Quantity
+			character.Inventory = nil
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	result, err := bank(d, character, BankOptions{
+		Movement: MoveOptions{NoTeleport: true},
+		Utility1: "small_health_potion",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withdrawn != 1 || equipped != 1 || result.Utility1SlotQuantity != 100 {
+		t.Fatalf("utility = %d, withdrawn = %d, equipped = %d", result.Utility1SlotQuantity, withdrawn, equipped)
+	}
+}
+
+func TestBankTopsUpFoodWhenAlreadyAtBank(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Level = 40
+	character.Inventory = &[]schemas.InventorySlotSchema{{
+		Code:     "apple",
+		Quantity: 8,
+	}}
+	deposited, withdrawn := 0, 0
+	d := deps{
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return []schemas.SimpleItemSchema{{Code: "apple", Quantity: 100}}, nil
+		},
+		myActionBankDepositItem: func(_ string, items []schemas.SimpleItemSchema) (schemas.BankItemTransactionSchema, error) {
+			deposited += items[0].Quantity
+			character.Inventory = nil
+			return schemas.BankItemTransactionSchema{Character: character}, nil
+		},
+		myActionBankWithdrawItem: func(_ string, items []schemas.SimpleItemSchema) (schemas.BankItemTransactionSchema, error) {
+			withdrawn += items[0].Quantity
+			character.Inventory = &[]schemas.InventorySlotSchema{{
+				Code:     items[0].Code,
+				Quantity: items[0].Quantity,
+			}}
+			return schemas.BankItemTransactionSchema{Character: character}, nil
+		},
+	}
+	result, err := bank(d, character, BankOptions{
+		Movement: MoveOptions{NoTeleport: true},
+		Food:     "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deposited != 8 || withdrawn != 70 || foodCurrentQty(result) != 70 {
+		t.Fatalf("food = %d, deposited = %d, withdrawn = %d", foodCurrentQty(result), deposited, withdrawn)
+	}
+}
+
 func TestBankReturnsBankItemsError(t *testing.T) {
 	wantErr := errors.New("bank unavailable")
 	d := deps{

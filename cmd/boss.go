@@ -181,12 +181,12 @@ Arguments:
 					Equipment: result.Characters[i].Equipment,
 				}
 			}
-			released, err := routine.PrepareTeamEquipment(equipment, movement)
+			equipment, err = routine.PrepareTeamEquipment(equipment, movement)
 			if err != nil {
 				return err
 			}
-			for _, character := range released {
-				charMap[character.Name] = character
+			for _, member := range equipment {
+				charMap[member.Character.Name] = member.Character
 			}
 		}
 		equipTeam := !flags.NoEquip

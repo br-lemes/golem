@@ -3,7 +3,9 @@ package combat
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/rand"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -14,6 +16,104 @@ import (
 	groupfight "github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestSortEquivalentSlots(t *testing.T) {
+	slots := map[string]string{
+		"ring1":     "z_ring",
+		"ring2":     "a_ring",
+		"artifact1": "",
+		"artifact2": "z_artifact",
+		"artifact3": "a_artifact",
+		"utility1":  "z_potion",
+		"utility2":  "a_potion",
+	}
+	sortEquivalentSlots(slots)
+	want := map[string]string{
+		"ring1":     "a_ring",
+		"ring2":     "z_ring",
+		"artifact1": "a_artifact",
+		"artifact2": "z_artifact",
+		"artifact3": "",
+		"utility1":  "z_potion",
+		"utility2":  "a_potion",
+	}
+	if !reflect.DeepEqual(slots, want) {
+		t.Fatalf("sorted slots = %v, want %v", slots, want)
+	}
+}
+
+func TestSimulationLoadoutKeyEquivalentSlots(t *testing.T) {
+	first := map[string]string{
+		"weapon":    "mithril_sword",
+		"ring1":     "mithril_ring",
+		"ring2":     "gold_ring",
+		"artifact1": "altar_totem",
+		"artifact3": "life_crystal",
+		"utility1":  "health_potion",
+		"utility2":  "small_health_potion",
+	}
+	second := maps.Clone(first)
+	second["ring1"], second["ring2"] = second["ring2"], second["ring1"]
+	second["artifact1"], second["artifact2"], second["artifact3"] = "", second["artifact3"], second["artifact1"]
+	original := maps.Clone(second)
+	key := simulationLoadoutKey(first)
+	got := simulationLoadoutKey(second)
+	if got != key {
+		t.Fatalf("equivalent loadouts have different keys: %q != %q", key, got)
+	}
+	if !reflect.DeepEqual(second, original) {
+		t.Fatalf("key generation changed loadout: %v", second)
+	}
+	second["utility1"], second["utility2"] = second["utility2"], second["utility1"]
+	if simulationLoadoutKey(second) == key {
+		t.Fatal("utility order must remain part of the key")
+	}
+	second = maps.Clone(first)
+	second["ring2"] = "mithril_ring"
+	if simulationLoadoutKey(second) == key {
+		t.Fatal("different ring quantities must have different keys")
+	}
+	second = maps.Clone(first)
+	second["artifact1"] = ""
+	if simulationLoadoutKey(second) == key {
+		t.Fatal("different artifacts must have different keys")
+	}
+	if len(uniqueSimulationLoadouts([]map[string]string{first, original})) != 1 {
+		t.Fatal("equivalent finalists must be deduplicated")
+	}
+}
+
+func TestSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	character := schemas.CharacterSchema{Level: 40}
+	monster := schemas.MonsterSchema{Code: "order_cache", Level: 1, Hp: 10}
+	first := map[string]string{
+		"weapon":    "mithril_sword",
+		"ring1":     "mithril_ring",
+		"artifact1": "altar_totem",
+		"artifact2": "life_crystal",
+	}
+	second := maps.Clone(first)
+	second["ring1"], second["ring2"] = "", second["ring1"]
+	second["artifact1"], second["artifact2"] = second["artifact2"], second["artifact1"]
+	fresh := evaluateSimulationLoadoutIterations(character, monster, first, 10)
+	memory := evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	setSimulationContext(&fresh, character, monster, first)
+	setSimulationContext(&memory, character, monster, second)
+	if len(processSimulationCache) != 1 || !reflect.DeepEqual(fresh, memory) {
+		t.Fatalf("memory cache mismatch: fresh=%+v memory=%+v", fresh, memory)
+	}
+	ResetSimulationCache()
+	persisted := evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	setSimulationContext(&persisted, character, monster, second)
+	if !reflect.DeepEqual(fresh, persisted) {
+		t.Fatalf("persistent cache mismatch: fresh=%+v persisted=%+v", fresh, persisted)
+	}
+}
 
 func TestNormalizeLoadoutSlots(t *testing.T) {
 	equipment := map[string]string{
@@ -206,11 +306,10 @@ func TestBetterSimulationScorePrefersProgressWhenBothLose(t *testing.T) {
 		AverageTurns:   5,
 	}
 	quickDefeat := Result{
-		Winrate:            0,
-		DamageSurplus:      -500,
-		AverageFinalHP:     1,
-		AverageTurns:       1,
-		ArtifactOrderScore: 1,
+		Winrate:        0,
+		DamageSurplus:  -500,
+		AverageFinalHP: 1,
+		AverageTurns:   1,
 	}
 	if !betterSimulationScore(progress, quickDefeat) {
 		t.Fatal("expected more progress to beat faster defeat")

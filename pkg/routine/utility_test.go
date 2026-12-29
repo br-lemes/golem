@@ -243,6 +243,35 @@ func TestUtilityCheck(t *testing.T) {
 	}
 }
 
+func TestUtilityInventoryRestockUsesRefillThreshold(t *testing.T) {
+	items := []schemas.InventorySlotSchema{{Code: "antidote", Quantity: 20}}
+	character := schemas.CharacterSchema{
+		Inventory:            &items,
+		Utility1Slot:         "antidote",
+		Utility1SlotQuantity: utilityMinThreshold,
+	}
+	calls := 0
+	d := deps{
+		myActionEquip: func(_ string, equipment []schemas.EquipSchema) (schemas.EquipmentTransactionSchema, error) {
+			calls++
+			if len(equipment) != 1 || equipment[0].Slot != "utility1" || *equipment[0].Quantity != 20 {
+				t.Fatalf("unexpected refill: %v", equipment)
+			}
+			character.Utility1SlotQuantity += *equipment[0].Quantity
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	_, err := utilityInventoryRestock(d, character, "antidote", "")
+	if err != nil || calls != 0 {
+		t.Fatalf("utility at threshold triggered refill: calls=%d error=%v", calls, err)
+	}
+	character.Utility1SlotQuantity--
+	result, err := utilityInventoryRestock(d, character, "antidote", "")
+	if err != nil || calls != 1 || result.Utility1SlotQuantity != utilityMinThreshold-1+20 {
+		t.Fatalf("utility below threshold: result=%+v calls=%d error=%v", result, calls, err)
+	}
+}
+
 func TestUtilityCheckReturnsDepletedErrors(t *testing.T) {
 	_, err := utilityCheck(schemas.CharacterSchema{}, "small_health_potion", "", nil)
 	if err == nil {
