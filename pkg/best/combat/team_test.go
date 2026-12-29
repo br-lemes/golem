@@ -126,6 +126,46 @@ func TestFindTeamUsesSharedEquipment(t *testing.T) {
 	}
 }
 
+func TestFindTeamWithOneCharacter(t *testing.T) {
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{{Code: "mithril_sword", Quantity: 1}}, nil
+	}
+	characters := []schemas.CharacterSchema{{Name: "one", Level: 40}}
+	for _, monsterType := range []string{"boss", "raid_boss"} {
+		monster := schemas.MonsterSchema{
+			Code:  "test",
+			Type:  monsterType,
+			Level: 1,
+			Hp:    10,
+		}
+		options := FightOptions{UseByCharacter: [3][]string{{"mithril_sword"}}}
+		result, err := FindTeam(characters, monster, options)
+		if err != nil {
+			t.Fatalf("%s: %v", monsterType, err)
+		}
+		if len(result.Characters) != 1 || result.Characters[0].Equipment["weapon"] != "mithril_sword" {
+			t.Fatalf("%s result = %+v", monsterType, result)
+		}
+		if monsterType == "raid_boss" && result.AverageRaidDamage == nil {
+			t.Fatal("raid damage must be reported for a solo raid")
+		}
+	}
+}
+
+func TestFindTeamRejectsInvalidTeamSize(t *testing.T) {
+	for _, characters := range [][]schemas.CharacterSchema{
+		nil,
+		make([]schemas.CharacterSchema, 4),
+	} {
+		_, err := FindTeam(characters, schemas.MonsterSchema{}, FightOptions{})
+		if err == nil {
+			t.Fatalf("expected error for %d characters", len(characters))
+		}
+	}
+}
+
 func TestTeamWeaponAllocationPreservesRestrictedWeapons(t *testing.T) {
 	search := teamSearch{
 		characters: []schemas.CharacterSchema{{Level: 50}, {Level: 10}},

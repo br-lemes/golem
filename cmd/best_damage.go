@@ -86,9 +86,6 @@ func bestDamageValidate(monster string, names []string) ([]schemas.CharacterSche
 		}
 		selected = append(selected, character)
 	}
-	if isBoss && len(names) == 1 {
-		console.Warnf("monster %s is a boss and requires 2 to 3 characters\n", monster)
-	}
 	return selected, nil
 }
 

@@ -50,9 +50,9 @@ func TestBestCombatCommand(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "allows only 1 character") {
 		t.Fatalf("expected solo requirement, got %v", err)
 	}
-	err = bestCombatCmd.RunE(bestCombatCmd, []string{"rosenblood", "one"})
-	if err == nil || !strings.Contains(err.Error(), "requires at least 2 characters") {
-		t.Fatalf("expected boss group requirement, got %v", err)
+	characters, err := bestCombatValidate("rosenblood", []string{"one"}, nil)
+	if err != nil || len(characters) != 1 {
+		t.Fatalf("solo boss character = %v, error = %v", characters, err)
 	}
 	err = bestCombatCmd.RunE(bestCombatCmd, []string{"not_a_monster", "one"})
 	if err == nil || !strings.Contains(err.Error(), "invalid monster") {
@@ -67,6 +67,10 @@ func TestBestCombatValidateTargeted(t *testing.T) {
 		t.Fatal("expected solo rejection")
 	}
 	err = bestCombatValidateTargeted("lich", 2, targeted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = bestCombatValidateTargeted("lich", 1, targeted)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +150,10 @@ func TestBestCombatSimulatedLevel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("simulated character: %v", err)
 	}
+	err = bestCombatCmd.RunE(bestCombatCmd, []string{"rosenblood"})
+	if err != nil {
+		t.Fatalf("simulated solo boss: %v", err)
+	}
 	err = levels.Replace([]string{"0"})
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +173,10 @@ func TestBestCombatSimulatedLevel(t *testing.T) {
 	characters, err := bestCombatValidate("rosenblood", nil, []int{40, 40})
 	if err != nil || len(characters) != 2 {
 		t.Fatalf("simulated group = %v, error = %v", characters, err)
+	}
+	characters, err = bestCombatValidate("rosenblood", nil, []int{40})
+	if err != nil || len(characters) != 1 {
+		t.Fatalf("simulated solo boss = %v, error = %v", characters, err)
 	}
 }
 

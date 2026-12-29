@@ -129,7 +129,7 @@ func parseUseRequirements(characters []schemas.CharacterSchema, options FightOpt
 	}
 	var inputs []useInput
 	for i, values := range options.UseByCharacter {
-		if len(values) > 0 && (len(characters) < 2 || i >= len(characters)) {
+		if len(values) > 0 && i >= len(characters) {
 			return nil, fmt.Errorf("--use%d requires a group with that position", i+1)
 		}
 		for _, value := range values {

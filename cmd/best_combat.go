@@ -123,9 +123,6 @@ func bestCombatValidate(monster string, names []string, levels []int) ([]schemas
 	}
 	_, isBoss := catalog.Bosses.Get(monster)
 	count := len(names) + len(levels)
-	if isBoss && count < 2 {
-		return nil, fmt.Errorf("monster %s requires at least 2 characters", monster)
-	}
 	if !isBoss && count > 1 {
 		return nil, fmt.Errorf("monster %s allows only 1 character", monster)
 	}

@@ -69,8 +69,8 @@ type teamScore struct {
 }
 
 func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (TeamResult, error) {
-	if len(characters) < 2 || len(characters) > 3 {
-		return TeamResult{}, fmt.Errorf("team requires 2 or 3 characters")
+	if len(characters) < 1 || len(characters) > 3 {
+		return TeamResult{}, fmt.Errorf("team requires 1 to 3 characters")
 	}
 	requirements, err := parseUseRequirements(characters, options)
 	if err != nil {
