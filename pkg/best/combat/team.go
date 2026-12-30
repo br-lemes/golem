@@ -657,6 +657,7 @@ func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, erro
 		wisdom, prospecting := simulationLoadoutMeta(search.characters[i], loadout)
 		normalizeLoadoutSlots(loadout)
 		sortEquivalentSlots(loadout)
+		sortEquivalentUtilities(loadout)
 		member := TeamMember{
 			Position:       i + 1,
 			Name:           search.characters[i].Name,

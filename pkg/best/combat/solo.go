@@ -21,7 +21,7 @@ import (
 
 // CACHE_VERSION / ACTION REQUIRED: increment when the fight optimizer or
 // simulation can produce different results for the same inputs.
-const bestFightSimulationCacheVersion = 13
+const bestFightSimulationCacheVersion = 14
 
 type Result struct {
 	Level                     int                `json:"-"`
@@ -400,6 +400,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	}
 	normalizeLoadoutSlots(current)
 	sortEquivalentSlots(current)
+	sortEquivalentUtilities(current)
 	result := Result{
 		Level:                     character.Level,
 		Winrate:                   best.Winrate,
@@ -475,6 +476,15 @@ func sortEquivalentSlots(slots map[string]string) {
 			}
 		}
 	}
+}
+
+func sortEquivalentUtilities(slots map[string]string) {
+	first, second := slots["utility1"], slots["utility2"]
+	needsSwap := (first == "" && second != "") || (first != "" && second != "" && second < first)
+	if needsSwap && group.UtilitiesInterchangeable(first, second) {
+		first, second = second, first
+	}
+	slots["utility1"], slots["utility2"] = first, second
 }
 
 func keepBestSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result) (map[string]string, Result) {
@@ -569,6 +579,7 @@ func simulationLoadoutKey(slots map[string]string) string {
 		canonical = make(map[string]string)
 	}
 	sortEquivalentSlots(canonical)
+	sortEquivalentUtilities(canonical)
 	keys := make([]string, 0, len(canonical))
 	for key := range canonical {
 		keys = append(keys, key)

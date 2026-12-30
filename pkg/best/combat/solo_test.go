@@ -83,6 +83,46 @@ func TestSimulationLoadoutKeyEquivalentSlots(t *testing.T) {
 	}
 }
 
+func TestSimulationLoadoutKeyInterchangeableUtilities(t *testing.T) {
+	first := map[string]string{
+		"weapon":   "mithril_sword",
+		"utility1": "health_potion",
+		"utility2": "diabolic_elixir",
+	}
+	second := maps.Clone(first)
+	second["utility1"], second["utility2"] = second["utility2"], second["utility1"]
+	if simulationLoadoutKey(first) != simulationLoadoutKey(second) {
+		t.Fatal("independent utilities must share a cache key")
+	}
+	if len(uniqueSimulationLoadouts([]map[string]string{first, second})) != 1 {
+		t.Fatal("independent utilities must produce one finalist")
+	}
+	sortEquivalentUtilities(first)
+	if first["utility1"] != "diabolic_elixir" || first["utility2"] != "health_potion" {
+		t.Fatalf("independent utilities were not sorted: %v", first)
+	}
+	first["utility1"], first["utility2"] = "small_health_potion", "health_potion"
+	second = maps.Clone(first)
+	second["utility1"], second["utility2"] = second["utility2"], second["utility1"]
+	if simulationLoadoutKey(first) == simulationLoadoutKey(second) {
+		t.Fatal("competing utilities must keep distinct cache keys")
+	}
+	sortEquivalentUtilities(first)
+	if first["utility1"] != "small_health_potion" {
+		t.Fatalf("competing utilities were reordered: %v", first)
+	}
+	first = map[string]string{"utility2": "health_potion"}
+	second = map[string]string{"utility1": "health_potion"}
+	if simulationLoadoutKey(first) != simulationLoadoutKey(second) {
+		t.Fatal("a single utility must be independent of its slot")
+	}
+	first = map[string]string{"utility2": "unknown"}
+	sortEquivalentUtilities(first)
+	if first["utility2"] != "unknown" {
+		t.Fatalf("unknown utility was reordered: %v", first)
+	}
+}
+
 func TestSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
 	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
 	if err != nil {
@@ -96,10 +136,13 @@ func TestSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
 		"ring1":     "mithril_ring",
 		"artifact1": "altar_totem",
 		"artifact2": "life_crystal",
+		"utility1":  "health_potion",
+		"utility2":  "diabolic_elixir",
 	}
 	second := maps.Clone(first)
 	second["ring1"], second["ring2"] = "", second["ring1"]
 	second["artifact1"], second["artifact2"] = second["artifact2"], second["artifact1"]
+	second["utility1"], second["utility2"] = second["utility2"], second["utility1"]
 	fresh := evaluateSimulationLoadoutIterations(character, monster, first, 10)
 	memory := evaluateSimulationLoadoutIterations(character, monster, second, 10)
 	setSimulationContext(&fresh, character, monster, first)

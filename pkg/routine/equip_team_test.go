@@ -80,6 +80,51 @@ func TestTeamEquipmentKeepsEquivalentSlots(t *testing.T) {
 	}
 }
 
+func TestTeamEquipmentKeepsInterchangeableUtilities(t *testing.T) {
+	character := schemas.CharacterSchema{
+		Utility1Slot: "health_potion",
+		Utility2Slot: "diabolic_elixir",
+	}
+	desired := map[string]string{
+		"utility1": "diabolic_elixir",
+		"utility2": "health_potion",
+	}
+	member := TeamEquipment{
+		Character: character,
+		Equipment: planTeamSlots(character, desired),
+	}
+	if teamNeedsPreparation([]TeamEquipment{member}) {
+		t.Fatalf("equivalent utilities should not require preparation: %v", member.Equipment)
+	}
+	if member.Equipment["utility1"] != "health_potion" || member.Equipment["utility2"] != "diabolic_elixir" {
+		t.Fatalf("existing utility slots were not kept: %v", member.Equipment)
+	}
+	if desired["utility1"] != "diabolic_elixir" {
+		t.Fatalf("desired loadout was modified: %v", desired)
+	}
+}
+
+func TestTeamEquipmentPreservesCompetingUtilityOrder(t *testing.T) {
+	character := schemas.CharacterSchema{
+		Utility1Slot: "small_health_potion",
+		Utility2Slot: "health_potion",
+	}
+	desired := map[string]string{
+		"utility1": "health_potion",
+		"utility2": "small_health_potion",
+	}
+	equipment := planTeamSlots(character, desired)
+	if !reflect.DeepEqual(teamUtilities(equipment), desired) {
+		t.Fatalf("competing utilities changed order: %v", equipment)
+	}
+	if !teamNeedsPreparation([]TeamEquipment{{
+		Character: character,
+		Equipment: equipment,
+	}}) {
+		t.Fatal("competing utilities require a slot change")
+	}
+}
+
 func TestPlanTeamEquipmentUsesBankBeforeReleasingItems(t *testing.T) {
 	team := []TeamEquipment{
 		{
@@ -226,6 +271,8 @@ func TestReadyTeamDoesNotRepeatPreparationActions(t *testing.T) {
 		Artifact3Slot:        "altar_totem",
 		Utility1Slot:         "health_potion",
 		Utility1SlotQuantity: 99,
+		Utility2Slot:         "diabolic_elixir",
+		Utility2SlotQuantity: 75,
 	}
 	team := []TeamEquipment{{
 		Character: character,
@@ -233,8 +280,8 @@ func TestReadyTeamDoesNotRepeatPreparationActions(t *testing.T) {
 			"weapon":    "mithril_sword",
 			"ring1":     "mithril_ring",
 			"artifact1": "altar_totem",
-			"utility1":  "health_potion",
-			"utility2":  "",
+			"utility1":  "diabolic_elixir",
+			"utility2":  "health_potion",
 		},
 	}}
 	bankReads := 0
@@ -259,6 +306,9 @@ func TestReadyTeamDoesNotRepeatPreparationActions(t *testing.T) {
 	if bankReads != 0 {
 		t.Fatalf("team preparation queried the bank %d times", bankReads)
 	}
+	if prepared[0].Equipment["utility1"] != "health_potion" {
+		t.Fatalf("equivalent utilities were not preserved: %v", prepared[0].Equipment)
+	}
 	character, err = equipTeamMember(d, prepared[0], movement)
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +320,8 @@ func TestReadyTeamDoesNotRepeatPreparationActions(t *testing.T) {
 	character, err = bank(d, character, BankOptions{
 		Movement: movement,
 		Food:     "auto",
-		Utility1: "health_potion",
+		Utility1: prepared[0].Equipment["utility1"],
+		Utility2: prepared[0].Equipment["utility2"],
 	})
 	if err != nil {
 		t.Fatal(err)

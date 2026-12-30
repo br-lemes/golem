@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 	"golang.org/x/sync/errgroup"
 )
@@ -365,6 +366,13 @@ func planTeamSlots(character schemas.CharacterSchema, desired map[string]string)
 		"artifact1": character.Artifact1Slot,
 		"artifact2": character.Artifact2Slot,
 		"artifact3": character.Artifact3Slot,
+		"utility1":  character.Utility1Slot,
+		"utility2":  character.Utility2Slot,
+	}
+	_, hasUtility1 := desired["utility1"]
+	_, hasUtility2 := desired["utility2"]
+	if hasUtility1 && hasUtility2 && group.UtilitiesInterchangeable(desired["utility1"], desired["utility2"]) {
+		groups = append(groups, []string{"utility1", "utility2"})
 	}
 	for _, group := range groups {
 		items := make([]string, 0, len(group))

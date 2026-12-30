@@ -24,11 +24,35 @@ func TestFindSoloUsesRequiredSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Equipment["utility2"] != "health_boost_potion" || result.Equipment["ring1"] != "mithril_ring" {
+	if result.Equipment["utility1"] != "health_boost_potion" || result.Equipment["ring1"] != "mithril_ring" {
 		t.Fatalf("equipment = %v", result.Equipment)
 	}
 	if result.AverageUtilityConsumption["health_boost_potion"] != 1 {
 		t.Fatalf("consumption = %v", result.AverageUtilityConsumption)
+	}
+}
+
+func TestFindSoloKeepsCompetingUtilityOrder(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	character := schemas.CharacterSchema{Level: 40}
+	monster := schemas.MonsterSchema{Code: "use_utilities", Level: 1, Hp: 10}
+	available := map[string]int{
+		"mithril_sword":       1,
+		"small_health_potion": 1,
+		"health_potion":       1,
+	}
+	result, err := FindFightWithAvailable(character, monster, available, FightOptions{
+		Use: []string{"small_health_potion@1", "health_potion@2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Equipment["utility1"] != "small_health_potion" || result.Equipment["utility2"] != "health_potion" {
+		t.Fatalf("competing utilities changed order: %v", result.Equipment)
 	}
 }
 
@@ -124,8 +148,8 @@ func TestFindTeamSortsRequiredEquivalentSlots(t *testing.T) {
 	if equipment["ring1"] != "mithril_ring" || equipment["artifact1"] != "life_crystal" {
 		t.Fatalf("equivalent slots were not sorted: %v", equipment)
 	}
-	if equipment["utility2"] != "health_boost_potion" {
-		t.Fatalf("utility slot was not preserved: %v", equipment)
+	if equipment["utility1"] != "health_boost_potion" {
+		t.Fatalf("utility was not sorted: %v", equipment)
 	}
 }
 

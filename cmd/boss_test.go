@@ -8,6 +8,7 @@ import (
 
 	"github.com/br-lemes/golem/pkg/best/combat"
 	"github.com/br-lemes/golem/pkg/parser"
+	"github.com/br-lemes/golem/pkg/routine"
 	"github.com/br-lemes/golem/pkg/schemas"
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
@@ -222,6 +223,60 @@ func TestBossApplyCombatResult(t *testing.T) {
 	}
 	if options[0].Utility1 != "health_potion" || options[1].Utility2 != "fire_res_potion" {
 		t.Fatalf("incorrect utility assignment: %+v", options)
+	}
+}
+
+func TestBossApplyPlannedUtilitiesPreservesReserves(t *testing.T) {
+	options := []fightOptions{
+		{
+			Utility1:        "diabolic_elixir",
+			Utility2:        "health_potion",
+			Utility1Reserve: 10,
+			Utility2Reserve: 20,
+		},
+		{
+			Utility1:        "health_potion",
+			Utility1Reserve: 30,
+			Utility2Reserve: 5,
+		},
+		{
+			Utility1:        "diabolic_elixir",
+			Utility1Reserve: 15,
+			Utility2Reserve: 5,
+		},
+	}
+	equipment := []routine.TeamEquipment{
+		{
+			Equipment: map[string]string{
+				"utility1": "health_potion",
+				"utility2": "diabolic_elixir",
+			},
+		},
+		{
+			Equipment: map[string]string{
+				"utility1": "health_potion",
+				"utility2": "",
+			},
+		},
+		{
+			Equipment: map[string]string{
+				"utility1": "",
+				"utility2": "diabolic_elixir",
+			},
+		},
+	}
+	bossApplyPlannedUtilities(options, equipment)
+	if options[0].Utility1 != "health_potion" || options[0].Utility2 != "diabolic_elixir" {
+		t.Fatalf("utilities were not updated: %+v", options[0])
+	}
+	if options[0].Utility1Reserve != 20 || options[0].Utility2Reserve != 10 {
+		t.Fatalf("reserves were not moved with utilities: %+v", options[0])
+	}
+	if options[1].Utility1Reserve != 30 || options[1].Utility2Reserve != 5 {
+		t.Fatalf("unchanged utilities changed reserves: %+v", options[1])
+	}
+	if options[2].Utility1Reserve != 5 || options[2].Utility2Reserve != 15 {
+		t.Fatalf("single utility reserve was not moved: %+v", options[2])
 	}
 }
 

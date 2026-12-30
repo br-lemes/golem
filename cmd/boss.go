@@ -188,6 +188,9 @@ Arguments:
 			for _, member := range equipment {
 				charMap[member.Character.Name] = member.Character
 			}
+			if flags.UseUtilities {
+				bossApplyPlannedUtilities(options, equipment)
+			}
 		}
 		equipTeam := !flags.NoEquip
 		for {
@@ -218,6 +221,16 @@ Arguments:
 			}
 		}
 	},
+}
+
+func bossApplyPlannedUtilities(options []fightOptions, equipment []routine.TeamEquipment) {
+	for i, member := range equipment {
+		first, second := member.Equipment["utility1"], member.Equipment["utility2"]
+		if options[i].Utility1 == second && options[i].Utility2 == first && first != second {
+			options[i].Utility1Reserve, options[i].Utility2Reserve = options[i].Utility2Reserve, options[i].Utility1Reserve
+		}
+		options[i].Utility1, options[i].Utility2 = first, second
+	}
 }
 
 func bossPrepareMembers(members []schemas.CharacterSchema, equip func(int) (schemas.CharacterSchema, error), prepareMember func(int, schemas.CharacterSchema) error) error {

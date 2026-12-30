@@ -30,10 +30,13 @@ func TestTeamSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
 		"ring1":     "mithril_ring",
 		"artifact1": "altar_totem",
 		"artifact2": "life_crystal",
+		"utility1":  "health_potion",
+		"utility2":  "diabolic_elixir",
 	}}
 	second := []map[string]string{maps.Clone(first[0])}
 	second[0]["ring1"], second[0]["ring2"] = "", second[0]["ring1"]
 	second[0]["artifact1"], second[0]["artifact2"] = second[0]["artifact2"], second[0]["artifact1"]
+	second[0]["utility1"], second[0]["utility2"] = second[0]["utility2"], second[0]["utility1"]
 	fresh := search.evaluate(first, 10)
 	cached := search.evaluate(second, 10)
 	if len(search.cache) != 1 || fresh != cached {
