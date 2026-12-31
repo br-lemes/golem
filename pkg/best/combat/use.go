@@ -3,7 +3,6 @@ package combat
 import (
 	"fmt"
 	"maps"
-	"math/bits"
 	"slices"
 
 	"github.com/br-lemes/golem/pkg/catalog"
@@ -13,10 +12,9 @@ import (
 
 type useRequirement struct {
 	code     string
-	slot     string
+	slots    []string
 	quantity *int
 	eligible []bool
-	targeted bool
 }
 
 func matchesFixed(loadout, fixed map[string]string) bool {
@@ -44,17 +42,9 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 		loadouts[i] = make(map[string]string)
 	}
 	var plans [][]map[string]string
-	best := -1
 	var visit func(int, int)
-	visit = func(index, count int) {
+	visit = func(index, character int) {
 		if index == len(requirements) {
-			if count < best {
-				return
-			}
-			if count > best {
-				best = count
-				plans = nil
-			}
 			plan := make([]map[string]string, len(loadouts))
 			for i := range loadouts {
 				plan[i] = maps.Clone(loadouts[i])
@@ -63,55 +53,25 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 			return
 		}
 		requirement := requirements[index]
-		item, _ := catalog.Items().Get(requirement.code)
-		eligibleMask := 0
-		for i, eligible := range requirement.eligible {
-			if eligible {
-				eligibleMask |= 1 << i
-			}
+		if character == len(characters) {
+			visit(index+1, 0)
+			return
 		}
-		independent := true
-		for otherIndex, other := range requirements {
-			if otherIndex != index && other.code == requirement.code {
-				independent = false
+		if !requirement.eligible[character] {
+			visit(index, character+1)
+			return
+		}
+		for _, slot := range requirement.slots {
+			if loadouts[character][slot] != "" {
+				continue
+			}
+			loadouts[character][slot] = requirement.code
+			if partyLoadoutsAvailable(characters, loadouts, available, options.AdeptRing) && requiredUtilitiesAvailable(loadouts, available) {
+				visit(index, character+1)
+			}
+			delete(loadouts[character], slot)
+			if slot != "utility1" && slot != "utility2" {
 				break
-			}
-		}
-		if requirement.code == "ring_of_the_adept" && !options.AdeptRing {
-			independent = false
-		}
-		for mask := 1; mask < 1<<len(characters); mask++ {
-			if mask & ^eligibleMask != 0 || ((item.Type == "utility" || requirement.targeted) && mask != eligibleMask) {
-				continue
-			}
-			if independent && available[requirement.code] >= bits.OnesCount(uint(eligibleMask)) && mask != eligibleMask {
-				continue
-			}
-			valid := true
-			added := 0
-			assigned := 0
-			for i := range characters {
-				if mask&(1<<i) == 0 {
-					continue
-				}
-				if loadouts[i][requirement.slot] == requirement.code {
-					continue
-				}
-				if loadouts[i][requirement.slot] != "" {
-					valid = false
-					break
-				}
-				loadouts[i][requirement.slot] = requirement.code
-				assigned |= 1 << i
-				added++
-			}
-			if valid && partyLoadoutsAvailable(characters, loadouts, available, options.AdeptRing) {
-				visit(index+1, count+added)
-			}
-			for i := range characters {
-				if assigned&(1<<i) != 0 {
-					delete(loadouts[i], requirement.slot)
-				}
 			}
 		}
 	}
@@ -120,6 +80,22 @@ func usePlans(characters []schemas.CharacterSchema, options FightOptions, availa
 		return nil, fmt.Errorf("cannot satisfy required items with available stock")
 	}
 	return plans, nil
+}
+
+func requiredUtilitiesAvailable(loadouts []map[string]string, available map[string]int) bool {
+	used := make(map[string]int)
+	for _, loadout := range loadouts {
+		for _, slot := range simulationBestUtilitySlots {
+			code := loadout[slot]
+			if code != "" {
+				used[code]++
+				if used[code] > available[code] {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func parseUseRequirements(characters []schemas.CharacterSchema, options FightOptions) ([]useRequirement, error) {
@@ -155,15 +131,8 @@ func parseUseRequirements(characters []schemas.CharacterSchema, options FightOpt
 		if slices.Contains(options.Without, parsed.Code) {
 			return nil, fmt.Errorf("item cannot be forbidden and forced: %s", parsed.Code)
 		}
-		equipment, err := parsed.EquipSchema()
-		if err != nil {
-			return nil, err
-		}
-		if equipment.Slot == "" {
-			return nil, fmt.Errorf("slot is required for item: %s", parsed.Code)
-		}
-		if !slices.Contains(slots, equipment.Slot) {
-			return nil, fmt.Errorf("item cannot be used in combat: %s", parsed.Code)
+		if parsed.Slot != nil {
+			return nil, fmt.Errorf("slot cannot be specified for required item: %s", parsed.Code)
 		}
 		if parsed.Quantity != nil {
 			if item.Type == "utility" {
@@ -179,10 +148,9 @@ func parseUseRequirements(characters []schemas.CharacterSchema, options FightOpt
 		}
 		requirement := useRequirement{
 			code:     parsed.Code,
-			slot:     equipment.Slot,
+			slots:    slots,
 			quantity: parsed.Quantity,
 			eligible: make([]bool, len(characters)),
-			targeted: input.target >= 0,
 		}
 		for i, character := range characters {
 			requirement.eligible[i] = CanEquip(character, *item) && (input.target < 0 || input.target == i)

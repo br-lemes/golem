@@ -23,10 +23,10 @@ type bestCombatFlags struct {
 	Level                   []string `flag:"level" desc:"Fake character level (1-50); repeat for each character"`
 	LevelPruning            bool     `flag:"level-pruning" desc:"Exclude older equipment using an optional level threshold"`
 	Loadout                 bool     `flag:"loadout" desc:"Output the selected loadout in simulation file format"`
-	Use                     []string `flag:"use" desc:"Require item[@slot][=stock] for eligible characters"`
-	Use1                    []string `flag:"use1" desc:"Require item[@slot][=stock] for the first group member"`
-	Use2                    []string `flag:"use2" desc:"Require item[@slot][=stock] for the second group member"`
-	Use3                    []string `flag:"use3" desc:"Require item[@slot][=stock] for the third group member"`
+	Use                     []string `flag:"use" desc:"Require item[=stock] for each eligible character"`
+	Use1                    []string `flag:"use1" desc:"Require item[=stock] for the first group member"`
+	Use2                    []string `flag:"use2" desc:"Require item[=stock] for the second group member"`
+	Use3                    []string `flag:"use3" desc:"Require item[=stock] for the third group member"`
 	With                    []string `flag:"with" desc:"Include items in the selection, even if not owned"`
 	Without                 []string `flag:"without" desc:"Forbid items from the selection, even if owned"`
 }
@@ -245,7 +245,7 @@ func init() {
 		}
 	}
 	for _, name := range []string{"use", "use1", "use2", "use3"} {
-		err = bestCombatCmd.RegisterFlagCompletionFunc(name, completion.EquipmentList)
+		err = bestCombatCmd.RegisterFlagCompletionFunc(name, completion.RepeatableList(catalog.Items().Equipments().Keys))
 		if err != nil {
 			panic(err)
 		}

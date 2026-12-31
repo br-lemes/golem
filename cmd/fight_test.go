@@ -8,30 +8,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestFightAndBossShareEquipmentFlags(t *testing.T) {
-	for _, command := range []*cobra.Command{fightCmd, bossCmd} {
-		for _, name := range []string{"no-equip", "use", "without"} {
-			if command.Flags().Lookup(name) == nil {
-				t.Errorf("%s missing --%s", command.Name(), name)
-			}
-		}
-	}
-	for _, name := range []string{"use1", "use2", "use3"} {
-		if fightCmd.Flags().Lookup(name) != nil {
-			t.Errorf("fight must not have --%s", name)
-		}
-		if bossCmd.Flags().Lookup(name) == nil {
-			t.Errorf("boss missing --%s", name)
-		}
-	}
-	if !strings.Contains(bossCmd.Flags().Lookup("use").Usage, "item[@slot][=stock]") {
-		t.Fatal("boss --use help must describe the combat syntax")
-	}
-	if strings.Contains(fightCmd.Flags().Lookup("use").Usage, "[@slot]") {
-		t.Fatal("fight --use help must not describe the combat syntax")
-	}
-}
-
 func TestFightValidateRejectsOptimizerOptionsWithoutEquipment(t *testing.T) {
 	for _, flags := range []fightFlags{
 		{NoEquip: true, Use: []string{"iron_sword"}},

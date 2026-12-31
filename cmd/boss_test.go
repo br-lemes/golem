@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,24 @@ import (
 	"github.com/br-lemes/golem/pkg/utils"
 	"github.com/spf13/cobra"
 )
+
+func TestBossUseCompletion(t *testing.T) {
+	for _, name := range []string{"use", "use1", "use2", "use3"} {
+		complete, found := bossCmd.GetFlagCompletionFunc(name)
+		if !found {
+			t.Fatalf("missing completion for --%s", name)
+		}
+		suggestions, _ := complete(bossCmd, nil, "iron_ring,")
+		if !slices.Contains(suggestions, "iron_ring,iron_ring") {
+			t.Fatalf("--%s suggestions do not include repeated ring", name)
+		}
+		for _, suggestion := range suggestions {
+			if strings.Contains(suggestion, "@") {
+				t.Fatalf("--%s suggests a slot: %s", name, suggestion)
+			}
+		}
+	}
+}
 
 func TestBossPrepareMembersDoesNotWaitForOtherEquipment(t *testing.T) {
 	blocked := make(chan struct{})
@@ -139,19 +158,18 @@ func TestBossWithoutFlag(t *testing.T) {
 }
 
 func TestBossUseCombatSyntax(t *testing.T) {
-	for _, name := range []string{"use", "use1", "use2", "use3"} {
-		if bossCmd.Flags().Lookup(name) == nil {
-			t.Fatalf("boss missing --%s", name)
-		}
-	}
-	flags := fightFlags{Use: []string{"mithril_ring@1=2"}}
-	targets := bossTargetFlags{Use2: []string{"life_crystal@2"}}
+	flags := fightFlags{Use: []string{"mithril_ring=2"}}
+	targets := bossTargetFlags{Use2: []string{"life_crystal"}}
 	items, err := bossValidateUses(flags, targets, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 || items[0].Code != "mithril_ring" || *items[0].Slot != "1" || *items[0].Quantity != 2 || items[1].Code != "life_crystal" || *items[1].Slot != "2" {
+	if len(items) != 2 || items[0].Code != "mithril_ring" || items[0].Slot != nil || *items[0].Quantity != 2 || items[1].Code != "life_crystal" || items[1].Slot != nil {
 		t.Fatalf("items = %+v", items)
+	}
+	_, err = bossValidateUses(fightFlags{Use: []string{"mithril_ring@1"}}, bossTargetFlags{}, 2)
+	if err == nil {
+		t.Fatal("expected explicit slot to be rejected")
 	}
 	err = bossValidateOwnedItems(items, map[string]int{
 		"mithril_ring": 2,
@@ -184,7 +202,7 @@ func TestBossUseCombatSyntax(t *testing.T) {
 		t.Fatalf("expected no-equip conflict, got %v", err)
 	}
 	_, err = bossValidateUses(fightFlags{
-		Use:     []string{"mithril_ring@1"},
+		Use:     []string{"mithril_ring"},
 		Without: []string{"mithril_ring"},
 	}, bossTargetFlags{}, 2)
 	if err == nil {

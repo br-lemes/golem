@@ -265,7 +265,17 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	if err != nil {
 		return Result{}, err
 	}
-	fixed := plans[0][0]
+	best := Result{Winrate: -1}
+	for _, plan := range plans {
+		result := findFightWithPlan(character, monster, available, fightOptions, requirements, ownedCodes, plan[0])
+		if best.Winrate < 0 || betterSimulationScore(result, best) {
+			best = result
+		}
+	}
+	return best, nil
+}
+
+func findFightWithPlan(character schemas.CharacterSchema, monster schemas.MonsterSchema, available map[string]int, fightOptions FightOptions, requirements []useRequirement, ownedCodes map[string]bool, fixed map[string]string) Result {
 	allowDuplicateAdeptRing := fightOptions.AdeptRing
 
 	validItems := make([]schemas.ItemSchema, 0)
@@ -419,6 +429,8 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		Wisdom:                    best.Wisdom,
 		Prospecting:               best.Prospecting,
 		Focus:                     focus,
+		FocusScore:                best.FocusScore,
+		ContextScore:              best.ContextScore,
 		Equipment:                 current,
 		AverageUtilityConsumption: simulationUtilityConsumption(character.Level, current, monster),
 		Validation:                validateSimulationLoadout(character.Level, current, monster),
@@ -431,7 +443,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 		}
 	}
 	sort.Strings(result.Unowned)
-	return result, nil
+	return result
 }
 
 func limitAdeptRing(heuristic map[string]string) {

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,24 @@ import (
 	"github.com/br-lemes/golem/pkg/schemas"
 	"github.com/spf13/pflag"
 )
+
+func TestBestCombatUseCompletion(t *testing.T) {
+	for _, name := range []string{"use", "use1", "use2", "use3"} {
+		complete, found := bestCombatCmd.GetFlagCompletionFunc(name)
+		if !found {
+			t.Fatalf("missing completion for --%s", name)
+		}
+		suggestions, _ := complete(bestCombatCmd, nil, "iron_ring,")
+		if !slices.Contains(suggestions, "iron_ring,iron_ring") {
+			t.Fatalf("--%s suggestions do not include repeated ring", name)
+		}
+		for _, suggestion := range suggestions {
+			if strings.Contains(suggestion, "@") {
+				t.Fatalf("--%s suggests a slot: %s", name, suggestion)
+			}
+		}
+	}
+}
 
 func TestBestCombatCommand(t *testing.T) {
 	originalCharacters := account.Characters

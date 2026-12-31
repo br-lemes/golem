@@ -18,9 +18,9 @@ import (
 )
 
 type bossTargetFlags struct {
-	Use1 []string `flag:"use1" desc:"require item[@slot][=stock] for the first group member"`
-	Use2 []string `flag:"use2" desc:"require item[@slot][=stock] for the second group member"`
-	Use3 []string `flag:"use3" desc:"require item[@slot][=stock] for the third group member"`
+	Use1 []string `flag:"use1" desc:"require item[=stock] for the first group member"`
+	Use2 []string `flag:"use2" desc:"require item[=stock] for the second group member"`
+	Use3 []string `flag:"use3" desc:"require item[=stock] for the third group member"`
 }
 
 var bossCmd = &cobra.Command{
@@ -268,6 +268,9 @@ func bossValidateUses(flags fightFlags, targets bossTargetFlags, count int) (par
 	}
 	codes := make([]string, 0, len(items))
 	for _, item := range items {
+		if item.Slot != nil {
+			return nil, fmt.Errorf("slot cannot be specified for required item: %s", item.Code)
+		}
 		codes = append(codes, item.Code)
 	}
 	err = bestFightValidateItems(bestFightFlags{
@@ -325,9 +328,9 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	bossCmd.Flags().Lookup("use").Usage = "require item[@slot][=stock] for eligible characters"
+	bossCmd.Flags().Lookup("use").Usage = "require item[=stock] for each eligible character"
 	for _, name := range []string{"use", "use1", "use2", "use3"} {
-		err = bossCmd.RegisterFlagCompletionFunc(name, completion.EquipmentList)
+		err = bossCmd.RegisterFlagCompletionFunc(name, completion.RepeatableList(catalog.Items().Equipments().Keys))
 		if err != nil {
 			panic(err)
 		}
