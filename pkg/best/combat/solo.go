@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"math/rand"
 	"slices"
 	"sort"
 	"strings"
@@ -18,10 +17,6 @@ import (
 	"github.com/br-lemes/golem/pkg/models"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
-
-// CACHE_VERSION / ACTION REQUIRED: increment when the fight optimizer or
-// simulation can produce different results for the same inputs.
-const bestFightSimulationCacheVersion = 14
 
 type Result struct {
 	Level                     int                `json:"-"`
@@ -77,6 +72,10 @@ const (
 
 var processSimulationCache map[string]cachedSimulationResult
 
+type soloSearch struct {
+	batch *cache.CombatSimulationBatch
+}
+
 func ResetSimulationCache() {
 	processSimulationCache = make(map[string]cachedSimulationResult)
 }
@@ -95,6 +94,13 @@ type cachedSimulationResult struct {
 	GoldPerSecond         float32
 	ProspectingEfficiency float32
 	Safe                  bool
+	Consumption           map[string]float64
+}
+
+type cachedSoloScore struct {
+	Result cachedSimulationResult
+	Wins   int
+	Fights int
 }
 
 type FightOptions struct {
@@ -265,9 +271,11 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	if err != nil {
 		return Result{}, err
 	}
+	search := soloSearch{batch: cache.NewCombatSimulationBatch()}
+	defer search.batch.Close()
 	best := Result{Winrate: -1}
 	for _, plan := range plans {
-		result := findFightWithPlan(character, monster, available, fightOptions, requirements, ownedCodes, plan[0])
+		result := search.findFightWithPlan(character, monster, available, fightOptions, requirements, ownedCodes, plan[0])
 		if best.Winrate < 0 || betterSimulationScore(result, best) {
 			best = result
 		}
@@ -275,7 +283,7 @@ func FindFightWithAvailable(character schemas.CharacterSchema, monster schemas.M
 	return best, nil
 }
 
-func findFightWithPlan(character schemas.CharacterSchema, monster schemas.MonsterSchema, available map[string]int, fightOptions FightOptions, requirements []useRequirement, ownedCodes map[string]bool, fixed map[string]string) Result {
+func (search *soloSearch) findFightWithPlan(character schemas.CharacterSchema, monster schemas.MonsterSchema, available map[string]int, fightOptions FightOptions, requirements []useRequirement, ownedCodes map[string]bool, fixed map[string]string) Result {
 	allowDuplicateAdeptRing := fightOptions.AdeptRing
 
 	validItems := make([]schemas.ItemSchema, 0)
@@ -330,11 +338,11 @@ func findFightWithPlan(character schemas.CharacterSchema, monster schemas.Monste
 	current := make(map[string]string)
 	best := Result{Winrate: -1}
 	var bestLoadout map[string]string
-	combatCandidates := generateBeamCandidates(character, monster, options, available, allowDuplicateAdeptRing, fixed)
+	combatCandidates := search.generateBeamCandidates(character, monster, options, available, allowDuplicateAdeptRing, fixed)
 	finalists := combatCandidates
 	if len(combatCandidates) > 0 {
 		current = maps.Clone(combatCandidates[0])
-		best = evaluateSimulationLoadout(character, monster, current)
+		best = search.evaluateSimulationLoadout(character, monster, current)
 		setSimulationContext(&best, character, monster, current)
 		bestLoadout = maps.Clone(current)
 	}
@@ -354,7 +362,7 @@ func findFightWithPlan(character schemas.CharacterSchema, monster schemas.Monste
 			if !loadoutHasQuantity(heuristic, available) || !matchesFixed(heuristic, fixed) {
 				continue
 			}
-			heuristicScore := evaluateSimulationLoadout(character, monster, heuristic)
+			heuristicScore := search.evaluateSimulationLoadout(character, monster, heuristic)
 			finalists = append(finalists, maps.Clone(heuristic))
 			setSimulationContext(&heuristicScore, character, monster, heuristic)
 			if betterSearchScore(heuristicScore, best) {
@@ -377,7 +385,7 @@ func findFightWithPlan(character schemas.CharacterSchema, monster schemas.Monste
 					//+gocover:ignore:block individual slots have valid options
 					continue
 				}
-				score := evaluateSimulationLoadout(character, monster, candidate)
+				score := search.evaluateSimulationLoadout(character, monster, candidate)
 				setSimulationContext(&score, character, monster, candidate)
 				if betterSearchScore(score, best) {
 					best, chosen = score, code
@@ -386,22 +394,22 @@ func findFightWithPlan(character schemas.CharacterSchema, monster schemas.Monste
 			}
 			current[slot] = chosen
 		}
-		chooseSimulationGroup(character, monster, current, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
-		chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
-		current, best = keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
+		search.chooseSimulationGroup(character, monster, current, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
+		search.chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
+		current, best = search.keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
 		bestLoadout = maps.Clone(current)
 	}
 	if best.Winrate < 100 {
-		current, best = refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, candidateSimulationIterations, betterSearchScore, fixed)
+		current, best = search.refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, candidateSimulationIterations, betterSearchScore, fixed)
 		bestLoadout = maps.Clone(current)
 	}
 	current = maps.Clone(bestLoadout)
 	finalists = append(finalists, maps.Clone(current))
 	finalists = uniqueSimulationLoadouts(finalists)
-	bestLoadout, best = chooseFinalist(character, monster, finalists)
+	bestLoadout, best = search.chooseFinalist(character, monster, finalists)
 	current = maps.Clone(bestLoadout)
 	if best.Winrate < 100 {
-		current, best = refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, finalSimulationIterations, betterSimulationScore, fixed)
+		current, best = search.refineWithUtilities(character, monster, current, bestLoadout, best, options, available, allowDuplicateAdeptRing, finalSimulationIterations, betterSimulationScore, fixed)
 	}
 	setSimulationContext(&best, character, monster, current)
 	focus := "prospecting"
@@ -432,8 +440,8 @@ func findFightWithPlan(character schemas.CharacterSchema, monster schemas.Monste
 		FocusScore:                best.FocusScore,
 		ContextScore:              best.ContextScore,
 		Equipment:                 current,
-		AverageUtilityConsumption: simulationUtilityConsumption(character.Level, current, monster),
-		Validation:                validateSimulationLoadout(character.Level, current, monster),
+		AverageUtilityConsumption: search.simulationUtilityConsumption(character.Level, current, monster),
+		Validation:                search.validateSimulationLoadout(character.Level, current, monster),
 	}
 	seenUnowned := make(map[string]bool)
 	for _, code := range current {
@@ -499,8 +507,8 @@ func sortEquivalentUtilities(slots map[string]string) {
 	slots["utility1"], slots["utility2"] = first, second
 }
 
-func keepBestSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result) (map[string]string, Result) {
-	currentScore := evaluateSimulationLoadout(character, monster, current)
+func (search *soloSearch) keepBestSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result) (map[string]string, Result) {
+	currentScore := search.evaluateSimulationLoadout(character, monster, current)
 	setSimulationContext(&currentScore, character, monster, current)
 	if betterSearchScore(currentScore, best) {
 		return current, currentScore
@@ -508,7 +516,7 @@ func keepBestSimulationLoadout(character schemas.CharacterSchema, monster schema
 	return maps.Clone(bestLoadout), best
 }
 
-func refineWithUtilities(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result, options map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, iterations int, better func(Result, Result) bool, fixed map[string]string) (map[string]string, Result) {
+func (search *soloSearch) refineWithUtilities(character schemas.CharacterSchema, monster schemas.MonsterSchema, current, bestLoadout map[string]string, best Result, options map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, iterations int, better func(Result, Result) bool, fixed map[string]string) (map[string]string, Result) {
 	for _, slot := range simulationBestUtilitySlots {
 		if fixed[slot] != "" {
 			options[slot] = []string{fixed[slot]}
@@ -534,7 +542,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 			if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 				continue
 			}
-			score := evaluateSimulationLoadoutIterations(character, monster, candidate, iterations)
+			score := search.evaluateSimulationLoadoutIterations(character, monster, candidate, iterations)
 			setSimulationContext(&score, character, monster, candidate)
 			if better(score, best) {
 				best = score
@@ -555,7 +563,7 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 				if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 					continue
 				}
-				score := evaluateSimulationLoadoutIterations(character, monster, candidate, iterations)
+				score := search.evaluateSimulationLoadoutIterations(character, monster, candidate, iterations)
 				setSimulationContext(&score, character, monster, candidate)
 				if better(score, best) {
 					best, chosen = score, code
@@ -565,17 +573,17 @@ func refineWithUtilities(character schemas.CharacterSchema, monster schemas.Mons
 			current[slot] = chosen
 		}
 	}
-	chooseSimulationGroup(character, monster, current, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
-	chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
-	current, best = keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
+	search.chooseSimulationGroup(character, monster, current, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
+	search.chooseSimulationGroup(character, monster, current, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
+	current, best = search.keepBestSimulationLoadout(character, monster, current, bestLoadout, best)
 	return maps.Clone(current), best
 }
 
-func chooseFinalist(character schemas.CharacterSchema, monster schemas.MonsterSchema, finalists []map[string]string) (map[string]string, Result) {
+func (search *soloSearch) chooseFinalist(character schemas.CharacterSchema, monster schemas.MonsterSchema, finalists []map[string]string) (map[string]string, Result) {
 	var bestLoadout map[string]string
 	var best Result
 	for _, candidate := range finalists {
-		score := evaluateSimulationLoadoutIterations(character, monster, candidate, finalSimulationIterations)
+		score := search.evaluateSimulationLoadoutIterations(character, monster, candidate, finalSimulationIterations)
 		setSimulationContext(&score, character, monster, candidate)
 		if bestLoadout == nil || betterSimulationScore(score, best) {
 			bestLoadout = maps.Clone(candidate)
@@ -618,7 +626,7 @@ func uniqueSimulationLoadouts(loadouts []map[string]string) []map[string]string 
 	return unique
 }
 
-func generateBeamCandidates(character schemas.CharacterSchema, monster schemas.MonsterSchema, options map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, fixed map[string]string) []map[string]string {
+func (search *soloSearch) generateBeamCandidates(character schemas.CharacterSchema, monster schemas.MonsterSchema, options map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, fixed map[string]string) []map[string]string {
 	const beamWidth = 20
 	searchSlots := []string{
 		"shield",
@@ -649,8 +657,8 @@ func generateBeamCandidates(character schemas.CharacterSchema, monster schemas.M
 			}
 		}
 		sort.SliceStable(expanded, func(i, j int) bool {
-			left := evaluateSimulationLoadout(character, monster, expanded[i])
-			right := evaluateSimulationLoadout(character, monster, expanded[j])
+			left := search.evaluateSimulationLoadout(character, monster, expanded[i])
+			right := search.evaluateSimulationLoadout(character, monster, expanded[j])
 			return betterSearchScore(left, right)
 		})
 		if len(expanded) > beamWidth {
@@ -659,8 +667,8 @@ func generateBeamCandidates(character schemas.CharacterSchema, monster schemas.M
 		beam = expanded
 	}
 	for _, candidate := range beam {
-		chooseSimulationGroup(character, monster, candidate, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
-		chooseSimulationGroup(character, monster, candidate, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
+		search.chooseSimulationGroup(character, monster, candidate, simulationRingSlots, options, available, allowDuplicateAdeptRing, fixed)
+		search.chooseSimulationGroup(character, monster, candidate, simulationArtifactSlots, options, available, allowDuplicateAdeptRing, fixed)
 	}
 	return beam
 }
@@ -786,8 +794,8 @@ func weaponElement(code string) string {
 	return ""
 }
 
-func evaluateSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string) Result {
-	return evaluateSimulationLoadoutIterations(character, monster, slots, candidateSimulationIterations)
+func (search *soloSearch) evaluateSimulationLoadout(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string) Result {
+	return search.evaluateSimulationLoadoutIterations(character, monster, slots, candidateSimulationIterations)
 }
 
 func simulationFighter(level int, slots map[string]string) group.Fighter {
@@ -816,63 +824,42 @@ func simulationFighter(level int, slots map[string]string) group.Fighter {
 }
 
 // simulationUtilityConsumption uses the final search sample, including losses.
-func simulationUtilityConsumption(level int, slots map[string]string, monster schemas.MonsterSchema) map[string]float64 {
+func (search *soloSearch) simulationUtilityConsumption(level int, slots map[string]string, monster schemas.MonsterSchema) map[string]float64 {
 	if slots["utility1"] == "" && slots["utility2"] == "" {
 		return nil
 	}
-	fighter := simulationFighter(level, slots)
-	summary := group.SimulateMany([]group.Fighter{fighter}, group.MonsterFromSchema(monster), group.SimulationOptions{
-		Iterations: finalSimulationIterations,
-		RNG:        rand.New(rand.NewSource(1)).Float64,
-		SkipLogs:   true,
-	})
-	metrics := group.PerCharacterMetrics([]group.Fighter{fighter}, summary.Results)
-	consumption := make(map[string]float64)
-	for index, code := range fighter.UtilityCodes {
-		if code != "" {
-			consumption[code] += metrics[0].AverageConsumption[index]
-		}
+	if processSimulationCache == nil {
+		ResetSimulationCache()
 	}
-	return consumption
+	character := schemas.CharacterSchema{Level: level}
+	search.evaluateSimulationLoadoutIterations(character, monster, slots, finalSimulationIterations)
+	key := soloScoreCacheKey(character, monster, slots, finalSimulationIterations)
+	return maps.Clone(processSimulationCache[key].Consumption)
 }
 
-func validateSimulationLoadout(level int, slots map[string]string, monster schemas.MonsterSchema) float32 {
+func (search *soloSearch) validateSimulationLoadout(level int, slots map[string]string, monster schemas.MonsterSchema) float32 {
 	fighter := simulationFighter(level, slots)
-	summary := group.SimulateMany([]group.Fighter{fighter}, group.MonsterFromSchema(monster), group.SimulationOptions{
-		Iterations: validationIterations,
-		RNG:        rand.New(rand.NewSource(2)).Float64,
-		SkipLogs:   true,
-	})
-	return summary.Winrate
+	return cachedGroupWinrate([]group.Fighter{fighter}, group.MonsterFromSchema(monster), validationIterations, 2, false, search.batch)
 }
 
-func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string, iterations int) Result {
-	cacheKey := bestFightSimulationCacheKey(character, monster, slots, iterations)
+func (search *soloSearch) evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string, iterations int) Result {
+	cacheKey := soloScoreCacheKey(character, monster, slots, iterations)
 	cached, memoryHit := processSimulationCache[cacheKey]
 	if memoryHit {
 		return simulationResultFromCache(cached)
 	}
-	stored, ok := cache.GetFightSimulation(cacheKey, bestFightSimulationCacheVersion)
-	if ok {
-		cachedResult := cachedSimulationResultFromModel(stored)
-		processSimulationCache[cacheKey] = cachedResult
-		return simulationResultFromCache(cachedResult)
+	stored, found := search.batch.Get("solo-score:"+cacheKey, simulationCacheVersion)
+	if found {
+		var score cachedSoloScore
+		if decodeSimulationData(stored.Score, &score) && validCachedSoloScore(score, iterations) && validSoloConsumption(score.Result.Consumption, slots, iterations) {
+			processSimulationCache[cacheKey] = score.Result
+			return simulationResultFromCache(score.Result)
+		}
 	}
 	fighter := simulationFighter(character.Level, slots)
 	target := group.MonsterFromSchema(monster)
-	summary := group.SimulateMany([]group.Fighter{fighter}, target, group.SimulationOptions{
-		Iterations: iterations,
-		RNG:        rand.New(rand.NewSource(1)).Float64,
-		SkipLogs:   true,
-	})
-	playerCritical, monsterCritical := 0, 100
-	pessimistic := group.SimulateMany([]group.Fighter{fighter}, target, group.SimulationOptions{
-		Iterations:            iterations,
-		RNG:                   rand.New(rand.NewSource(1)).Float64,
-		SkipLogs:              true,
-		PlayerCriticalChance:  &playerCritical,
-		MonsterCriticalChance: &monsterCritical,
-	})
+	summary := simulateGroup([]group.Fighter{fighter}, target, iterations, 1, false)
+	pessimistic := simulateGroup([]group.Fighter{fighter}, target, iterations, 1, true)
 	metrics := group.Metrics(summary.Results)
 	performance, err := group.SoloPerformance(fighter, monster, summary.Results)
 	if err != nil {
@@ -917,47 +904,52 @@ func evaluateSimulationLoadoutIterations(character schemas.CharacterSchema, mons
 		ProspectingEfficiency: result.ProspectingEfficiency,
 		Safe:                  result.Safe,
 	}
+	if iterations == finalSimulationIterations && (slots["utility1"] != "" || slots["utility2"] != "") {
+		characterMetrics := group.PerCharacterMetrics([]group.Fighter{fighter}, summary.Results)
+		cachedResult.Consumption = make(map[string]float64)
+		for index, code := range fighter.UtilityCodes {
+			if code != "" {
+				cachedResult.Consumption[code] += characterMetrics[0].AverageConsumption[index]
+			}
+		}
+	}
 	processSimulationCache[cacheKey] = cachedResult
-	cache.SaveFightSimulation(fightSimulationFromResult(cacheKey, cachedResult))
+	encoded, ok := encodeSimulationData(cachedSoloScore{
+		Result: cachedResult,
+		Wins:   summary.Wins,
+		Fights: len(summary.Results),
+	})
+	if ok {
+		search.batch.Save(models.CombatSimulation{
+			Key:     "solo-score:" + cacheKey,
+			Version: simulationCacheVersion,
+			Score:   encoded,
+		})
+	}
 	return result
 }
 
-func cachedSimulationResultFromModel(stored models.FightSimulation) cachedSimulationResult {
-	return cachedSimulationResult{
-		Winrate:               stored.Winrate,
-		AverageTurns:          stored.AverageTurns,
-		AverageFinalHP:        stored.AverageFinalHP,
-		AverageFightCooldown:  stored.AverageFightCooldown,
-		EstimatedRestCooldown: stored.EstimatedRestCooldown,
-		CycleCost:             stored.CycleCost,
-		DamageSurplus:         stored.DamageSurplus,
-		SurvivalSurplus:       stored.SurvivalSurplus,
-		XP:                    stored.XP,
-		XPPerSecond:           stored.XPPerSecond,
-		GoldPerSecond:         stored.GoldPerSecond,
-		ProspectingEfficiency: stored.ProspectingEfficiency,
-		Safe:                  stored.Safe,
+func validCachedSoloScore(score cachedSoloScore, iterations int) bool {
+	if score.Fights != max(iterations, 1) || score.Wins < 0 || score.Wins > score.Fights {
+		return false
 	}
+	return score.Result.Winrate == float32(score.Wins)*100/float32(score.Fights)
 }
 
-func fightSimulationFromResult(key string, result cachedSimulationResult) models.FightSimulation {
-	return models.FightSimulation{
-		Key:                   key,
-		Version:               bestFightSimulationCacheVersion,
-		Winrate:               result.Winrate,
-		AverageTurns:          result.AverageTurns,
-		AverageFinalHP:        result.AverageFinalHP,
-		AverageFightCooldown:  result.AverageFightCooldown,
-		EstimatedRestCooldown: result.EstimatedRestCooldown,
-		CycleCost:             result.CycleCost,
-		DamageSurplus:         result.DamageSurplus,
-		SurvivalSurplus:       result.SurvivalSurplus,
-		XP:                    result.XP,
-		XPPerSecond:           result.XPPerSecond,
-		GoldPerSecond:         result.GoldPerSecond,
-		ProspectingEfficiency: result.ProspectingEfficiency,
-		Safe:                  result.Safe,
+func validSoloConsumption(consumption map[string]float64, slots map[string]string, iterations int) bool {
+	if iterations != finalSimulationIterations {
+		return true
 	}
+	for _, slot := range simulationBestUtilitySlots {
+		code := slots[slot]
+		if code != "" {
+			value, found := consumption[code]
+			if !found || value < 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func simulationResultFromCache(cached cachedSimulationResult) Result {
@@ -978,13 +970,13 @@ func simulationResultFromCache(cached cachedSimulationResult) Result {
 	}
 }
 
-func bestFightSimulationCacheKey(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string, iterations int) string {
-	value := fmt.Sprintf("%d|%d|%s|%d|%s", bestFightSimulationCacheVersion, character.Level, monster.Code, iterations, simulationLoadoutKey(slots))
+func soloScoreCacheKey(character schemas.CharacterSchema, monster schemas.MonsterSchema, slots map[string]string, iterations int) string {
+	value := fmt.Sprintf("%d|%d|%s|%d|%s", simulationCacheVersion, character.Level, monster.Code, iterations, simulationLoadoutKey(slots))
 	hash := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(hash[:])
 }
 
-func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.MonsterSchema, current map[string]string, slots []string, slotOptions map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, fixed map[string]string) {
+func (search *soloSearch) chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.MonsterSchema, current map[string]string, slots []string, slotOptions map[string][]string, available map[string]int, allowDuplicateAdeptRing bool, fixed map[string]string) {
 	options := slotOptions[slots[0]]
 	for _, slot := range slots {
 		if fixed[slot] == "" {
@@ -1008,7 +1000,7 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 		options = append([]string{""}, ranked[:12]...)
 	}
 	best := maps.Clone(current)
-	bestScore := evaluateSimulationLoadout(character, monster, best)
+	bestScore := search.evaluateSimulationLoadout(character, monster, best)
 	setSimulationContext(&bestScore, character, monster, best)
 	var visit func(int, []string)
 	visit = func(pos int, chosen []string) {
@@ -1020,7 +1012,7 @@ func chooseSimulationGroup(character schemas.CharacterSchema, monster schemas.Mo
 			if !loadoutHasQuantity(candidate, available) || (!allowDuplicateAdeptRing && !adeptRingAllowed(character, candidate)) {
 				return
 			}
-			score := evaluateSimulationLoadout(character, monster, candidate)
+			score := search.evaluateSimulationLoadout(character, monster, candidate)
 			setSimulationContext(&score, character, monster, candidate)
 			if betterSearchScore(score, bestScore) {
 				best, bestScore = candidate, score

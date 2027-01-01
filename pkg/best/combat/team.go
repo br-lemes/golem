@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"math/rand"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/br-lemes/golem/pkg/cache"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/fight/group"
+	"github.com/br-lemes/golem/pkg/models"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
 
@@ -66,6 +67,32 @@ type teamScore struct {
 	cycle           float64
 	uniqueThreat    bool
 	raid            bool
+	details         *teamDetails
+}
+
+type teamDetails struct {
+	Metrics         []group.CharacterMetrics
+	FinalHP         []float64
+	Cycle           group.SoloCycleMetrics
+	RaidDamage      *float64
+	SurvivalSurplus float64
+}
+
+type cachedTeamScore struct {
+	Winrate         float32
+	Turns           float32
+	HP              float32
+	Damage          float64
+	Progress        float64
+	RaidDamage      float64
+	DamageSurplus   float64
+	SurvivalSurplus float64
+	Cycle           float64
+	UniqueThreat    bool
+	Raid            bool
+	Wins            int
+	Fights          int
+	Details         *teamDetails
 }
 
 func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchema, options FightOptions) (TeamResult, error) {
@@ -119,12 +146,15 @@ func FindTeam(characters []schemas.CharacterSchema, monster schemas.MonsterSchem
 			}
 		}
 	}
+	batch := cache.NewCombatSimulationBatch()
+	defer batch.Close()
 	search := teamSearch{
 		characters: characters,
 		monster:    monster,
 		available:  available,
 		options:    options,
 		cache:      make(map[string]teamScore),
+		batch:      batch,
 	}
 	var best teamCandidate
 	found := false
@@ -246,6 +276,7 @@ type teamSearch struct {
 	available     map[string]int
 	options       FightOptions
 	cache         map[string]teamScore
+	batch         *cache.CombatSimulationBatch
 	weaponChoices []map[string][]string
 	weaponTarget  int
 }
@@ -302,20 +333,10 @@ func (search *teamSearch) fighters(loadouts []map[string]string) []group.Fighter
 	return fighters
 }
 
-func (search *teamSearch) simulate(loadouts []map[string]string, iterations int, seed int64, pessimistic bool) group.Summary {
-	options := group.SimulationOptions{
-		Iterations: iterations,
-		RNG:        rand.New(rand.NewSource(seed)).Float64,
-		SkipLogs:   true,
-	}
-	if pessimistic {
-		options.PlayerCriticalChance = new(0)
-		options.MonsterCriticalChance = new(100)
-	}
-	return group.SimulateMany(search.fighters(loadouts), group.MonsterFromSchema(search.monster), options)
-}
-
 func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int) teamScore {
+	if search.cache == nil {
+		search.cache = make(map[string]teamScore)
+	}
 	keys := make([]string, len(loadouts))
 	for i, loadout := range loadouts {
 		keys[i] = simulationLoadoutKey(loadout)
@@ -325,9 +346,39 @@ func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int)
 	if ok {
 		return score
 	}
-	summary := search.simulate(loadouts, iterations, 1, false)
-	metrics := group.Metrics(summary.Results)
 	fighters := search.fighters(loadouts)
+	target := group.MonsterFromSchema(search.monster)
+	scoreKey, validKey := groupSimulationCacheKey(groupSimulationInput{
+		Fighters:   fighters,
+		Monster:    target,
+		Iterations: iterations,
+		Seed:       1,
+		MaxTurns:   group.MaxTurns,
+	})
+	if validKey {
+		stored, found := search.batch.Get("team-score:"+scoreKey, simulationCacheVersion)
+		var cached cachedTeamScore
+		if found && decodeSimulationData(stored.Score, &cached) && cached.Fights == max(iterations, 1) && cached.Wins >= 0 && cached.Wins <= cached.Fights && cached.Raid == (search.monster.Type == "raid_boss") && cached.Winrate == float32(cached.Wins)*100/float32(cached.Fights) && (iterations != finalSimulationIterations || validTeamDetails(cached.Details, len(fighters))) {
+			score = teamScore{
+				winrate:         cached.Winrate,
+				turns:           cached.Turns,
+				hp:              cached.HP,
+				damage:          cached.Damage,
+				progress:        cached.Progress,
+				raidDamage:      cached.RaidDamage,
+				damageSurplus:   cached.DamageSurplus,
+				survivalSurplus: cached.SurvivalSurplus,
+				cycle:           cached.Cycle,
+				uniqueThreat:    cached.UniqueThreat,
+				raid:            cached.Raid,
+				details:         cached.Details,
+			}
+			search.cache[key] = score
+			return score
+		}
+	}
+	summary := simulateGroup(fighters, target, iterations, 1, false)
+	metrics := group.Metrics(summary.Results)
 	cycle, err := group.TeamCycle(fighters, summary.Results)
 	if err != nil {
 		panic(fmt.Sprintf("invalid team simulation: %v", err))
@@ -339,7 +390,6 @@ func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int)
 		cycle:   cycle.AverageCycle,
 		raid:    search.monster.Type == "raid_boss",
 	}
-	target := group.MonsterFromSchema(search.monster)
 	var winningTurns float64
 	for _, fight := range summary.Results {
 		score.progress += float64(search.monster.Hp) - fight.MonsterFinalHP
@@ -376,8 +426,67 @@ func (search *teamSearch) evaluate(loadouts []map[string]string, iterations int)
 		turns = winningTurns / float64(summary.Wins)
 	}
 	score.damageSurplus = score.damage*turns - float64(search.monster.Hp)
+	if iterations == finalSimulationIterations {
+		score.details = makeTeamDetails(fighters, search.monster, summary, cycle)
+	}
 	search.cache[key] = score
+	if validKey {
+		encoded, ok := encodeSimulationData(cachedTeamScore{
+			Winrate:         score.winrate,
+			Turns:           score.turns,
+			HP:              score.hp,
+			Damage:          score.damage,
+			Progress:        score.progress,
+			RaidDamage:      score.raidDamage,
+			DamageSurplus:   score.damageSurplus,
+			SurvivalSurplus: score.survivalSurplus,
+			Cycle:           score.cycle,
+			UniqueThreat:    score.uniqueThreat,
+			Raid:            score.raid,
+			Wins:            summary.Wins,
+			Fights:          len(summary.Results),
+			Details:         score.details,
+		})
+		if ok {
+			search.batch.Save(models.CombatSimulation{
+				Key:     "team-score:" + scoreKey,
+				Version: simulationCacheVersion,
+				Score:   encoded,
+			})
+		}
+	}
 	return score
+}
+
+func validTeamDetails(details *teamDetails, fighters int) bool {
+	return details != nil && len(details.Metrics) == fighters && len(details.FinalHP) == fighters
+}
+
+func makeTeamDetails(fighters []group.Fighter, monster schemas.MonsterSchema, summary group.Summary, cycle group.SoloCycleMetrics) *teamDetails {
+	details := &teamDetails{
+		Metrics: group.PerCharacterMetrics(fighters, summary.Results),
+		FinalHP: averagePostCombatHP(fighters, summary.Results),
+		Cycle:   cycle,
+	}
+	if monster.Type == "raid_boss" {
+		details.RaidDamage = averageRaidDamage(float64(monster.Hp), summary.Results)
+	}
+	for _, fight := range summary.Results {
+		if !fight.Win {
+			continue
+		}
+		for i, fighter := range fighters {
+			hp := fight.FinalHP[i]
+			if hp <= 0 {
+				hp = 1
+			}
+			details.SurvivalSurplus += math.Min(hp, float64(fighter.Stats.HP)) / float64(fighter.Stats.HP)
+		}
+	}
+	if cycle.Wins > 0 {
+		details.SurvivalSurplus /= float64(cycle.Wins * len(fighters))
+	}
+	return details
 }
 
 func betterTeamSearch(left, right teamScore) bool {
@@ -601,46 +710,29 @@ func (search *teamSearch) finalist(candidates []teamCandidate) teamCandidate {
 }
 
 func (search *teamSearch) result(loadouts []map[string]string) (TeamResult, error) {
-	summary := search.simulate(loadouts, finalSimulationIterations, 1, false)
-	validation := search.simulate(loadouts, validationIterations, 2, false)
-	pessimistic := search.simulate(loadouts, finalSimulationIterations, 1, true)
 	fighters := search.fighters(loadouts)
-	metrics := group.PerCharacterMetrics(fighters, summary.Results)
-	finalHP := averagePostCombatHP(fighters, summary.Results)
-	cycle, err := group.TeamCycle(fighters, summary.Results)
-	if err != nil {
-		return TeamResult{}, err
-	}
+	score := search.evaluate(loadouts, finalSimulationIterations)
+	details := score.details
+	target := group.MonsterFromSchema(search.monster)
+	validation := cachedGroupWinrate(fighters, target, validationIterations, 2, false, search.batch)
+	pessimistic := cachedGroupWinrate(fighters, target, finalSimulationIterations, 1, true, search.batch)
+	metrics := details.Metrics
+	finalHP := details.FinalHP
+	cycle := details.Cycle
 	result := TeamResult{
-		Winrate:               summary.Winrate,
-		AverageTurns:          group.Metrics(summary.Results).AverageTurns,
+		Winrate:               score.winrate,
+		AverageTurns:          score.turns,
 		AverageFightCooldown:  cycle.AverageFightCooldown,
 		EstimatedRestCooldown: cycle.AverageRestCooldown,
 		CycleCost:             cycle.AverageCycle,
-		Validation:            validation.Winrate,
-		Safe:                  pessimistic.Winrate == 100,
+		Validation:            validation,
+		Safe:                  pessimistic == 100,
 		Characters:            make([]TeamMember, len(loadouts)),
-	}
-	if search.monster.Type == "raid_boss" {
-		result.AverageRaidDamage = averageRaidDamage(float64(search.monster.Hp), summary.Results)
+		AverageRaidDamage:     details.RaidDamage,
+		SurvivalSurplus:       details.SurvivalSurplus,
 	}
 	for _, hp := range finalHP {
 		result.AverageFinalHP += float32(hp)
-	}
-	for _, fight := range summary.Results {
-		if !fight.Win {
-			continue
-		}
-		for i, fighter := range fighters {
-			hp := fight.FinalHP[i]
-			if hp <= 0 {
-				hp = 1
-			}
-			result.SurvivalSurplus += math.Min(hp, float64(fighter.Stats.HP)) / float64(fighter.Stats.HP)
-		}
-	}
-	if cycle.Wins > 0 {
-		result.SurvivalSurplus /= float64(cycle.Wins * len(fighters))
 	}
 	for i := range fighters {
 		wisdom, _ := simulationLoadoutMeta(search.characters[i], loadouts[i])

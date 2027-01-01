@@ -10,9 +10,169 @@ import (
 	"testing"
 
 	"github.com/br-lemes/golem/pkg/account"
+	"github.com/br-lemes/golem/pkg/cache"
+	"github.com/br-lemes/golem/pkg/config"
 	"github.com/br-lemes/golem/pkg/fight/group"
 	"github.com/br-lemes/golem/pkg/schemas"
 )
+
+func TestFindTeamFlushesPersistentSimulations(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := account.BankItems
+	t.Cleanup(func() { account.BankItems = original })
+	account.BankItems = func() ([]schemas.SimpleItemSchema, error) {
+		return []schemas.SimpleItemSchema{{Code: "iron_sword", Quantity: 1}}, nil
+	}
+	characters := []schemas.CharacterSchema{{Name: "test", Level: 40}}
+	monster := schemas.MonsterSchema{
+		Code:  "batch_team",
+		Type:  "boss",
+		Level: 1,
+		Hp:    10,
+	}
+	first, err := FindTeam(characters, monster, FightOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := teamSearch{characters: characters, monster: monster}
+	loadouts := []map[string]string{first.Characters[0].Equipment}
+	key, ok := groupSimulationCacheKey(groupSimulationInput{
+		Fighters:   search.fighters(loadouts),
+		Monster:    group.MonsterFromSchema(monster),
+		Iterations: validationIterations,
+		Seed:       2,
+		MaxTurns:   group.MaxTurns,
+	})
+	if !ok {
+		t.Fatal("failed to create validation cache key")
+	}
+	_, found := cache.GetCombatSimulation("winrate:"+key, simulationCacheVersion)
+	if !found {
+		t.Fatal("validation was not flushed to persistent cache")
+	}
+	second, err := FindTeam(characters, monster, FightOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("cached result differs: %+v / %+v", first, second)
+	}
+}
+
+func TestTeamScorePersistsWithoutIndividualFights(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "score_cache",
+			Type:  "boss",
+			Level: 1,
+			Hp:    10,
+		},
+		cache: make(map[string]teamScore),
+	}
+	loadouts := []map[string]string{{"weapon": "iron_sword"}}
+	want := search.evaluate(loadouts, 10)
+	key, ok := groupSimulationCacheKey(groupSimulationInput{
+		Fighters:   search.fighters(loadouts),
+		Monster:    group.MonsterFromSchema(search.monster),
+		Iterations: 10,
+		Seed:       1,
+		MaxTurns:   group.MaxTurns,
+	})
+	if !ok {
+		t.Fatal("could not create score key")
+	}
+	stored, found := cache.GetCombatSimulation("team-score:"+key, simulationCacheVersion)
+	if !found || len(stored.Score) == 0 {
+		t.Fatal("aggregate score was not persisted")
+	}
+	var score cachedTeamScore
+	if !decodeSimulationData(stored.Score, &score) {
+		t.Fatal("could not decode score")
+	}
+	score.HP++
+	stored.Score, ok = encodeSimulationData(score)
+	if !ok {
+		t.Fatal("could not encode score")
+	}
+	cache.SaveCombatSimulation(stored)
+	search.cache = make(map[string]teamScore)
+	got := search.evaluate(loadouts, 10)
+	if got.hp != score.HP {
+		t.Fatal("persistent score was not reused")
+	}
+	score.Wins = score.Fights + 1
+	stored.Score, ok = encodeSimulationData(score)
+	if !ok {
+		t.Fatal("could not encode invalid score")
+	}
+	cache.SaveCombatSimulation(stored)
+	search.cache = make(map[string]teamScore)
+	got = search.evaluate(loadouts, 10)
+	if got != want {
+		t.Fatalf("invalid score was not recomputed: %+v", got)
+	}
+}
+
+func TestTeamResultReusesPersistentDetails(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := teamSearch{
+		characters: []schemas.CharacterSchema{{Name: "test", Level: 40}},
+		monster: schemas.MonsterSchema{
+			Code:  "team_details",
+			Type:  "boss",
+			Level: 1,
+			Hp:    10,
+		},
+	}
+	loadouts := []map[string]string{{
+		"weapon":   "iron_sword",
+		"utility1": "health_potion",
+	}}
+	search.evaluate(loadouts, finalSimulationIterations)
+	key, ok := groupSimulationCacheKey(groupSimulationInput{
+		Fighters:   search.fighters(loadouts),
+		Monster:    group.MonsterFromSchema(search.monster),
+		Iterations: finalSimulationIterations,
+		Seed:       1,
+		MaxTurns:   group.MaxTurns,
+	})
+	if !ok {
+		t.Fatal("could not create score key")
+	}
+	stored, found := cache.GetCombatSimulation("team-score:"+key, simulationCacheVersion)
+	if !found {
+		t.Fatal("score not persisted")
+	}
+	var score cachedTeamScore
+	if !decodeSimulationData(stored.Score, &score) || score.Details == nil {
+		t.Fatal("could not decode details")
+	}
+	score.Details.Metrics[0].AverageConsumption[0] = 7
+	stored.Score, ok = encodeSimulationData(score)
+	if !ok {
+		t.Fatal("could not encode score")
+	}
+	cache.SaveCombatSimulation(stored)
+	search.cache = nil
+	result, err := search.result(loadouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Characters[0].AverageUtilityConsumption["health_potion"] != 7 {
+		t.Fatal("persistent details not reused")
+	}
+}
 
 func TestTeamSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
 	search := teamSearch{

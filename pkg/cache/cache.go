@@ -37,7 +37,7 @@ func Initialize(storage config.Storage) error {
 		//+gocover:ignore:block database setup failure is environmental
 		return err
 	}
-	err = simulationDB.AutoMigrate(&models.FightSimulation{}, &models.UsageCombat{})
+	err = simulationDB.AutoMigrate(&models.FightSimulation{}, &models.CombatSimulation{}, &models.UsageCombat{})
 	if err != nil {
 		//+gocover:ignore:block schema migration failure is environmental
 		return err

@@ -192,13 +192,15 @@ func (combat *Combat) Run(maxTurns int) Result {
 		maxTurns = 1
 	}
 	logs := []string{}
-	if combat.Monster.Barrier > 0 {
-		logs = append(logs, fmt.Sprintf("Fight start: The monster raises a barrier of %d HP.", int(combat.Monster.Barrier)))
-	}
-	logs = append(logs, combat.fightStartLog())
-	for i, player := range combat.Players {
-		if player.Fighter.Stats.Greed > 0 {
-			logs = append(logs, fmt.Sprintf("Turn 1: Greed awakens. Character_%d gains +%d%% damage each time they lose 10%% max HP.", i+1, player.Fighter.Stats.Greed))
+	if !combat.SkipLogs {
+		if combat.Monster.Barrier > 0 {
+			logs = append(logs, fmt.Sprintf("Fight start: The monster raises a barrier of %d HP.", int(combat.Monster.Barrier)))
+		}
+		logs = append(logs, combat.fightStartLog())
+		for i, player := range combat.Players {
+			if player.Fighter.Stats.Greed > 0 {
+				logs = append(logs, fmt.Sprintf("Turn 1: Greed awakens. Character_%d gains +%d%% damage each time they lose 10%% max HP.", i+1, player.Fighter.Stats.Greed))
+			}
 		}
 	}
 	if len(combat.ActionDecisions) > 0 {
@@ -297,7 +299,9 @@ func (combat *Combat) finishResult(turns, maxTurns int, logs []string) Result {
 		quantities[i] = player.Fighter.UtilityQuantities
 	}
 	win := combat.won(turns, maxTurns)
-	logs = append(logs, combat.fightResultLog(win))
+	if !combat.SkipLogs {
+		logs = append(logs, combat.fightResultLog(win))
+	}
 	return Result{
 		Win:               win,
 		Turns:             turns,
@@ -337,7 +341,9 @@ func (combat *Combat) preparePlayerAction(index, turn int) []string {
 		if combat.Players[index].Fighter.Stats.Burn > 0 {
 			burn := burnAmount(combat.Players[index].Fighter.Stats, combat.Players[index].Fighter.Stats.Burn)
 			combat.Monster.BurnDamage += burn
-			logs = append(logs, fmt.Sprintf("Turn 1: Character_%d applies a burn of %d on the monster. (Monster burn: %d)", index+1, int(burn), int(combat.Monster.BurnDamage)))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn 1: Character_%d applies a burn of %d on the monster. (Monster burn: %d)", index+1, int(burn), int(combat.Monster.BurnDamage)))
+			}
 		}
 	}
 	poisonLog := combat.applyPoison(index, turn)
@@ -356,10 +362,10 @@ func (combat *Combat) preparePlayerAction(index, turn int) []string {
 		return logs
 	}
 	heal := combat.healPlayer(index)
-	if heal > 0 {
+	if heal > 0 && !combat.SkipLogs {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d heals %d HP from Healing effect. HP: %d/%d", turn, index+1, heal, int(combat.Players[index].HP), int(combat.Players[index].MaxHP)))
 	}
-	if combat.activateShell(index) {
+	if combat.activateShell(index) && !combat.SkipLogs {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's shell activates, gaining %d%% resistance to all elements for 3 turns!", turn, index+1, combat.Players[index].Fighter.Stats.Shell))
 	}
 	return logs
@@ -380,7 +386,9 @@ func (combat *Combat) applyBoosts(index, turn int) []string {
 			player.HP += float64(boost.Value)
 			player.MaxHP += float64(boost.Value)
 			player.Fighter.Stats.HP += boost.Value
-			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and increased max HP by %d. (HP: %d/%d)", turn, index+1, boost.Name, boost.Value, int(player.HP), int(player.MaxHP)))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and increased max HP by %d. (HP: %d/%d)", turn, index+1, boost.Name, boost.Value, int(player.HP), int(player.MaxHP)))
+			}
 			continue
 		}
 		var value *int
@@ -407,6 +415,9 @@ func (combat *Combat) applyBoosts(index, turn int) []string {
 			continue
 		}
 		*value += boost.Value
+		if combat.SkipLogs {
+			continue
+		}
 		attribute, label = "damage", "New "+element+" damage bonus"
 		displayValue := *value + player.Fighter.Stats.Dmg
 		if strings.HasPrefix(boost.Code, "boost_res_") {
@@ -453,6 +464,9 @@ func (combat *Combat) consumeRestore(index, turn int) string {
 			player.Fighter.UtilityQuantities[u.Slot]--
 		}
 		player.HP = math.Min(player.MaxHP, player.HP+float64(u.Restore))
+		if combat.SkipLogs {
+			return ""
+		}
 		return fmt.Sprintf("Turn %d: Character_%d used %s and restored %d HP. (HP: %d/%d)", turn, index+1, utilityDisplayName(u.Code), u.Restore, int(player.HP), int(player.MaxHP))
 	}
 	return ""
@@ -473,7 +487,7 @@ func (combat *Combat) applyHealingAura(index, turn int) []string {
 		before := ally.HP
 		ally.HP = math.Min(ally.MaxHP, ally.HP+float64(heal))
 		healed := int(math.Round(ally.HP - before))
-		if healed > 0 {
+		if healed > 0 && !combat.SkipLogs {
 			allies = append(allies, fmt.Sprintf("Character_%d +%d HP (%d/%d)", allyIndex+1, healed, int(ally.HP), int(ally.MaxHP)))
 		}
 	}
@@ -509,6 +523,9 @@ func (combat *Combat) consumeSplashRestore(index, turn int) string {
 		ally := &combat.Players[target]
 		before := ally.HP
 		ally.HP = math.Min(ally.MaxHP, ally.HP+float64(u.SplashRestore))
+		if combat.SkipLogs {
+			return ""
+		}
 		healed := int(math.Round(ally.HP - before))
 		return fmt.Sprintf("Turn %d: Character_%d used %s and restored %d HP to Character_%d. (Character_%d HP: %d/%d)", turn, index+1, utilityDisplayName(u.Code), healed, target+1, target+1, int(ally.HP), int(ally.MaxHP))
 	}
@@ -535,7 +552,9 @@ func (combat *Combat) applyPoison(index, turn int) []string {
 			if player.Fighter.UtilityQuantities[u.Slot] > 0 {
 				player.Fighter.UtilityQuantities[u.Slot]--
 			}
-			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and removed %d poison. (Character poison: %d)", turn, index+1, utilityDisplayName(u.Code), removed, player.Poison))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d used %s and removed %d poison. (Character poison: %d)", turn, index+1, utilityDisplayName(u.Code), removed, player.Poison))
+			}
 			break
 		}
 	}
@@ -546,6 +565,9 @@ func (combat *Combat) applyPoison(index, turn int) []string {
 	player.HP = math.Max(0, player.HP-float64(damage))
 	if player.HP == 0 {
 		player.Alive = false
+	}
+	if combat.SkipLogs {
+		return logs
 	}
 	poisonLog := fmt.Sprintf("Turn %d: Character_%d suffers from poison and loses %d HP. Character_%d HP: %d/%d", turn, index+1, damage, index+1, int(player.HP), int(player.MaxHP))
 	return append(logs, poisonLog)
@@ -601,7 +623,7 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 		if !combat.SkipLogs {
 			logs = append(logs, combat.attackLog(index, turn, hit, absorbed))
 		}
-		if absorbed > 0 {
+		if absorbed > 0 && !combat.SkipLogs {
 			logs = append(logs, combat.barrierLog(turn, absorbed))
 			if combat.Monster.Barrier <= 0 {
 				logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier is destroyed!", turn))
@@ -609,18 +631,24 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 		}
 		if combat.Monster.Stats.Corrupted > 0 {
 			resistance := combat.reduceMonsterResistance(hit.Element, combat.Monster.Stats.Corrupted)
-			logs = append(logs, fmt.Sprintf("Turn %d: The monster's %s resistance is corrupted and decreases by %d%%. New resistance: %d%%", turn, hit.Element, combat.Monster.Stats.Corrupted, resistance))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: The monster's %s resistance is corrupted and decreases by %d%%. New resistance: %d%%", turn, hit.Element, combat.Monster.Stats.Corrupted, resistance))
+			}
 		}
 		if damage > 0 && combat.Monster.Stats.EnchantedMirror > 0 && (!combat.Monster.MirrorActivated || combat.Monster.Turns-combat.Monster.MirrorLastTurn >= 3) {
 			reflected := int(math.Round(float64(damage) * float64(combat.Monster.Stats.EnchantedMirror) / 100))
 			combat.Monster.MirrorActivated = true
 			combat.Monster.MirrorLastTurn = combat.Monster.Turns
 			player.HP = math.Max(0, player.HP-float64(reflected))
-			logs = append(logs, fmt.Sprintf("Turn %d: %s's Enchanted Mirror activates, dealing back %d damage to Character_%d.", turn, combat.Monster.Name, reflected, index+1))
-			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d takes %d reflected damage. Character_%d HP: %d/%d", turn, index+1, reflected, index+1, int(player.HP), int(player.MaxHP)))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: %s's Enchanted Mirror activates, dealing back %d damage to Character_%d.", turn, combat.Monster.Name, reflected, index+1))
+				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d takes %d reflected damage. Character_%d HP: %d/%d", turn, index+1, reflected, index+1, int(player.HP), int(player.MaxHP)))
+			}
 			if player.HP <= 0 {
 				player.Alive = false
-				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d has been defeated!", turn, index+1))
+				if !combat.SkipLogs {
+					logs = append(logs, fmt.Sprintf("Turn %d: Character_%d has been defeated!", turn, index+1))
+				}
 				break
 			}
 		}
@@ -630,7 +658,7 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 		before := player.HP
 		player.HP = math.Min(player.MaxHP, player.HP+float64(heal))
 		healed := int(math.Round(player.HP - before))
-		if healed > 0 {
+		if healed > 0 && !combat.SkipLogs {
 			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d heals %d HP from lifesteal. HP: %d/%d", turn, index+1, healed, int(player.HP), int(player.MaxHP)))
 		}
 	}
@@ -643,7 +671,7 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 				combat.Players[ally].HP = math.Min(combat.Players[ally].MaxHP, combat.Players[ally].HP+float64(heal))
 				healed := int(math.Round(combat.Players[ally].HP - before))
 				player.VampiricLast = player.PlayedTurns
-				if healed > 0 {
+				if healed > 0 && !combat.SkipLogs {
 					logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Vampiric Strike heals Character_%d for %d HP. Character_%d HP: %d/%d", turn, index+1, ally+1, healed, ally+1, int(combat.Players[ally].HP), int(combat.Players[ally].MaxHP)))
 				}
 			}
@@ -656,7 +684,9 @@ func (combat *Combat) attackPlayerHits(index, turn int) []string {
 				combat.Players[ally].FrenzyBonus = player.Fighter.Stats.Frenzy
 				combat.Players[ally].FrenzyUntil = turn + len(combat.Players) + 1
 			}
-			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Frenzy triggers on critical. +%d%% damage will apply on each ally's next turn, active until the end of Character_%d's next turn.", turn, index+1, player.Fighter.Stats.Frenzy, index+1))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Frenzy triggers on critical. +%d%% damage will apply on each ally's next turn, active until the end of Character_%d's next turn.", turn, index+1, player.Fighter.Stats.Frenzy, index+1))
+			}
 			break
 		}
 	}
@@ -669,6 +699,9 @@ func (combat *Combat) awakenMonsterGreed(turn int) []string {
 		return nil
 	}
 	combat.Monster.GreedAwakened = true
+	if combat.SkipLogs {
+		return nil
+	}
 	logs := []string{fmt.Sprintf("Turn %d: Greed awakens. The monster gains +%d%% damage each time it loses 10%% max HP.", turn, combat.Monster.Stats.Greed)}
 	for stack := 1; stack <= combat.Monster.GreedStacks; stack++ {
 		total := combat.Monster.Stats.Greed * stack
@@ -693,6 +726,9 @@ func (combat *Combat) updateMonsterGreed(turn int) []string {
 	}
 	increase := combat.Monster.Stats.Greed * (thresholds - combat.Monster.GreedStacks)
 	combat.Monster.GreedStacks = thresholds
+	if combat.SkipLogs {
+		return nil
+	}
 	total := combat.Monster.Stats.Greed * thresholds
 	return []string{fmt.Sprintf("Turn %d: Greed empowers the monster (+%d%% damage, total +%d%%).", turn, increase, total)}
 }
@@ -702,6 +738,9 @@ func (combat *Combat) checkMonsterBerserker(turn int) []string {
 		return nil
 	}
 	combat.Monster.Berserked = true
+	if combat.SkipLogs {
+		return nil
+	}
 	return []string{fmt.Sprintf("Turn %d: The monster's Berserker Rage activates, gaining %d%% permanent damage!", turn, combat.Monster.BerserkerRage)}
 }
 
@@ -749,6 +788,9 @@ func (combat *Combat) refreshBubble(turn int) string {
 	}
 	*resistances[choice] += combat.Monster.Stats.ProtectiveBubble
 	combat.Monster.BubbleElement = choice
+	if combat.SkipLogs {
+		return ""
+	}
 	elements := []string{"fire", "earth", "water", "air"}
 	if previous >= 0 {
 		return fmt.Sprintf("Turn %d: %s's Protective Bubble shifts from %s to %s, gaining %d%% %s resistance!", turn, combat.Monster.Name, elements[previous], elements[choice], combat.Monster.Stats.ProtectiveBubble, elements[choice])
@@ -782,12 +824,14 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 	logs := []string{}
 	logs = append(logs, combat.awakenMonsterGreed(turn)...)
 	logs = append(logs, combat.checkMonsterBerserker(turn)...)
-	if combat.Monster.Stats.SunShield > 0 {
+	if combat.Monster.Stats.SunShield > 0 && !combat.SkipLogs {
 		logs = append(logs, fmt.Sprintf("Turn %d: Sun Shield activates. The first hit each turn is reduced by %d%%.", turn, combat.Monster.Stats.SunShield))
 	}
 	if combat.Monster.Reconstitution > 0 && combat.Monster.Turns%20 == 0 {
 		combat.Monster.HP = combat.Monster.MaxHP
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster uses Reconstitution and restores all HP.", turn))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster uses Reconstitution and restores all HP.", turn))
+		}
 	}
 	if combat.Monster.VoidDrain > 0 && combat.Monster.Turns%4 == 0 {
 		drained := 0
@@ -799,29 +843,37 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 			drain := int(math.Floor(player.HP * float64(combat.Monster.VoidDrain) / 100))
 			player.HP -= float64(drain)
 			drained += drain
-			logs = append(logs, fmt.Sprintf("Turn %d: The monster drains %d HP from Character_%d using Void Drain. Character_%d HP: %d/%d", turn, drain, playerIndex+1, playerIndex+1, int(player.HP), int(player.MaxHP)))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: The monster drains %d HP from Character_%d using Void Drain. Character_%d HP: %d/%d", turn, drain, playerIndex+1, playerIndex+1, int(player.HP), int(player.MaxHP)))
+			}
 		}
 		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(drained))
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster heals %d HP from Void Drain. %s HP: %d/%d", turn, drained, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster heals %d HP from Void Drain. %s HP: %d/%d", turn, drained, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
+		}
 	}
 	if combat.Monster.Stats.Healing > 0 && combat.Monster.Turns%3 == 0 {
 		heal := int(math.Round(combat.Monster.MaxHP * float64(combat.Monster.Stats.Healing) / 100))
 		before := combat.Monster.HP
 		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(heal))
 		healed := int(math.Round(combat.Monster.HP - before))
-		if healed > 0 {
+		if healed > 0 && !combat.SkipLogs {
 			logs = append(logs, fmt.Sprintf("Turn %d: The monster heals %d HP from Healing effect.(%s HP: %d/%d)", turn, healed, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 		}
 	}
 	if combat.Monster.Stats.Burn > 0 && !combat.Players[index].BurnApplied {
 		combat.Players[index].BurnDamage = burnAmount(combat.Monster.Stats, combat.Monster.Stats.Burn)
 		combat.Players[index].BurnApplied = true
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a burn of %d on Character_%d. (Character burn: %d)", turn, int(math.Floor(combat.Players[index].BurnDamage)), index+1, int(math.Floor(combat.Players[index].BurnDamage))))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a burn of %d on Character_%d. (Character burn: %d)", turn, int(math.Floor(combat.Players[index].BurnDamage)), index+1, int(math.Floor(combat.Players[index].BurnDamage))))
+		}
 	}
 	if combat.Monster.BurnDamage > 0 {
 		logs = append(logs, combat.applyMonsterBurn(turn)...)
 		if combat.Monster.HP <= 0 {
-			logs = append(logs, fmt.Sprintf("Turn %d: Monster has been defeated!", turn))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: Monster has been defeated!", turn))
+			}
 			return logs
 		}
 	}
@@ -829,11 +881,15 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		player := &combat.Players[index]
 		player.Poison = combat.Monster.Stats.Poison
 		player.PoisonStarted = true
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a poison of %d on Character_%d. (Character poison: %d)", turn, player.Poison, index+1, player.Poison))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster applies a poison of %d on Character_%d. (Character poison: %d)", turn, player.Poison, index+1, player.Poison))
+		}
 	}
 	if combat.Monster.BarrierAmount > 0 && combat.Monster.Turns%5 == 0 {
 		combat.Monster.Barrier = combat.Monster.BarrierAmount
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster refreshes its barrier to %d HP.", turn, int(combat.Monster.BarrierAmount)))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster refreshes its barrier to %d HP.", turn, int(combat.Monster.BarrierAmount)))
+		}
 	}
 	player := &combat.Players[index]
 	defender := player.Fighter.Stats
@@ -872,7 +928,7 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		before := combat.Monster.HP
 		combat.Monster.HP = math.Min(combat.Monster.MaxHP, combat.Monster.HP+float64(heal))
 		healed := int(math.Round(combat.Monster.HP - before))
-		if healed > 0 {
+		if healed > 0 && !combat.SkipLogs {
 			logs = append(logs, fmt.Sprintf("Turn %d: Monster heals %d HP from lifesteal. %s HP: %d/%d", turn, healed, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 		}
 	}
@@ -882,7 +938,7 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		if combat.Players[guarder].HP <= 0 {
 			combat.Players[guarder].HP, combat.Players[guarder].Alive = 0, false
 		}
-		if redirected > 0 {
+		if redirected > 0 && !combat.SkipLogs {
 			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Guard redirects %d damage from Character_%d. Character_%d HP: %d/%d", turn, guarder+1, redirected, index+1, guarder+1, int(combat.Players[guarder].HP), int(combat.Players[guarder].MaxHP)))
 		}
 	}
@@ -892,7 +948,9 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 	for _, hit := range hits {
 		if hit.Critical && combat.Monster.Stats.Frenzy > 0 {
 			combat.Monster.FrenzyPending = true
-			logs = append(logs, fmt.Sprintf("Turn %d: The monster's Frenzy triggers on critical. +%d%% damage next turn (until the end of that turn).", turn, combat.Monster.Stats.Frenzy))
+			if !combat.SkipLogs {
+				logs = append(logs, fmt.Sprintf("Turn %d: The monster's Frenzy triggers on critical. +%d%% damage next turn (until the end of that turn).", turn, combat.Monster.Stats.Frenzy))
+			}
 			break
 		}
 	}
@@ -903,16 +961,18 @@ func (combat *Combat) attackMonster(index, turn int) []string {
 		if combat.Monster.HP < 0 {
 			combat.Monster.HP = 0
 		}
-		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Enchanted Mirror activates, dealing back %d damage to %s.", turn, index+1, reflected, combat.Monster.Name))
-		logs = append(logs, fmt.Sprintf("Turn %d: %s takes %d reflected damage. %s HP: %d/%d", turn, combat.Monster.Name, reflected, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's Enchanted Mirror activates, dealing back %d damage to %s.", turn, index+1, reflected, combat.Monster.Name))
+			logs = append(logs, fmt.Sprintf("Turn %d: %s takes %d reflected damage. %s HP: %d/%d", turn, combat.Monster.Name, reflected, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
+		}
 		logs = append(logs, combat.updateMonsterGreed(turn)...)
 	}
-	if wasAlive && !player.Alive {
+	if wasAlive && !player.Alive && !combat.SkipLogs {
 		logs = append(logs, fmt.Sprintf("Turn %d: Character_%d has been defeated!", turn, index+1))
 	}
 	if player.ShellTurns > 0 {
 		player.ShellTurns--
-		if player.ShellTurns == 0 {
+		if player.ShellTurns == 0 && !combat.SkipLogs {
 			logs = append(logs, fmt.Sprintf("Turn %d: Character_%d's shell effect has worn off.", turn, index+1))
 		}
 	}
@@ -931,6 +991,9 @@ func (combat *Combat) updatePlayerGreed(index, turn int) []string {
 	}
 	increase := player.Fighter.Stats.Greed * (thresholds - player.GreedStacks)
 	player.GreedStacks = thresholds
+	if combat.SkipLogs {
+		return nil
+	}
 	total := player.Fighter.Stats.Greed * player.GreedStacks
 	return []string{fmt.Sprintf("Turn %d: Greed empowers Character_%d (+%d%% damage, total +%d%%).", turn, index+1, increase, total)}
 }
@@ -967,6 +1030,9 @@ func (combat *Combat) activateGuard(index, turn int) string {
 		player.GuardTarget = target
 		player.GuardTurns = 1
 		player.GuardUses++
+		if combat.SkipLogs {
+			return ""
+		}
 		return fmt.Sprintf("Turn %d: Character_%d activates Guard to protect Character_%d, redirecting %d%% of damage until next turn. (%d/3 activations used)", turn, index+1, target+1, player.Fighter.Stats.Guard, player.GuardUses)
 	}
 	if len(combat.GuardDecisions) > 0 {
@@ -986,6 +1052,9 @@ func (combat *Combat) activateGuard(index, turn int) string {
 	player.GuardTarget = target
 	player.GuardTurns = 1
 	player.GuardUses++
+	if combat.SkipLogs {
+		return ""
+	}
 	return fmt.Sprintf("Turn %d: Character_%d activates Guard to protect Character_%d, redirecting %d%% of damage until next turn. (%d/3 activations used)", turn, index+1, target+1, player.Fighter.Stats.Guard, player.GuardUses)
 }
 
@@ -1003,6 +1072,9 @@ func (combat *Combat) applyPlayerBurn(index, turn int) []string {
 		player.Alive = false
 	}
 	player.BurnDamage = decayBurnDamage(damage)
+	if combat.SkipLogs {
+		return nil
+	}
 	return []string{fmt.Sprintf("Turn %d: Character_%d suffers from burn and loses %d HP. Character_%d HP: %d/%d", turn, index+1, damage, index+1, int(player.HP), int(player.MaxHP))}
 }
 
@@ -1015,15 +1087,17 @@ func (combat *Combat) applyMonsterBurn(turn int) []string {
 	absorbed := min(damage, int(combat.Monster.Barrier))
 	if absorbed > 0 {
 		combat.Monster.Barrier -= float64(absorbed)
-		logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier absorbs %d burn damage. Barrier HP: %d", turn, absorbed, int(combat.Monster.Barrier)))
-		if combat.Monster.Barrier <= 0 {
-			logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier is destroyed!", turn))
+		if !combat.SkipLogs {
+			logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier absorbs %d burn damage. Barrier HP: %d", turn, absorbed, int(combat.Monster.Barrier)))
+			if combat.Monster.Barrier <= 0 {
+				logs = append(logs, fmt.Sprintf("Turn %d: The monster's barrier is destroyed!", turn))
+			}
 		}
 	}
 	remaining := damage - absorbed
 	combat.Monster.HP = math.Max(0, combat.Monster.HP-float64(remaining))
 	combat.Monster.BurnDamage = decayBurnDamage(damage)
-	if remaining > 0 {
+	if remaining > 0 && !combat.SkipLogs {
 		logs = append(logs, fmt.Sprintf("Turn %d: Monster suffers %d burn damage. %s HP: %d/%d", turn, remaining, combat.Monster.Name, int(combat.Monster.HP), int(combat.Monster.MaxHP)))
 	}
 	return logs

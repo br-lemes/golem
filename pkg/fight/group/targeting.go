@@ -12,15 +12,27 @@ func (combat Combat) ActorOrder() []int {
 		}
 	}
 	order = append(order, -1)
-	sort.SliceStable(order, func(i, j int) bool {
-		left, right := combat.actorStats(order[i]), combat.actorStats(order[j])
+	slices.SortStableFunc(order, func(first, second int) int {
+		left, right := combat.actorStats(first), combat.actorStats(second)
 		if left.Initiative != right.Initiative {
-			return left.Initiative > right.Initiative
+			if left.Initiative > right.Initiative {
+				return -1
+			}
+			return 1
 		}
 		if left.HP != right.HP {
-			return left.HP > right.HP
+			if left.HP > right.HP {
+				return -1
+			}
+			return 1
 		}
-		return combat.tieBreakValue(order[i]) > combat.tieBreakValue(order[j])
+		if combat.tieBreakValue(first) > combat.tieBreakValue(second) {
+			return -1
+		}
+		if combat.tieBreakValue(first) < combat.tieBreakValue(second) {
+			return 1
+		}
+		return 0
 	})
 	return order
 }
@@ -35,11 +47,11 @@ func (combat Combat) tieBreakValue(index int) float64 {
 	return combat.tieBreak[index]
 }
 
-func (combat Combat) actorStats(index int) Stats {
+func (combat *Combat) actorStats(index int) *Stats {
 	if index < 0 {
-		return combat.Monster.Stats
+		return &combat.Monster.Stats
 	}
-	return combat.Players[index].Fighter.Stats
+	return &combat.Players[index].Fighter.Stats
 }
 
 func (combat Combat) TurnOrder() []int {

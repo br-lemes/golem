@@ -1,6 +1,58 @@
 package group
 
-import "testing"
+import (
+	"math/rand"
+	"slices"
+	"sort"
+	"testing"
+)
+
+func TestActorOrderMatchesStableSort(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for size := range 8 {
+		for range 500 {
+			combat := Combat{
+				Players: make([]Player, size),
+				Monster: Monster{
+					Stats: Stats{HP: rng.Intn(3), Initiative: rng.Intn(3)},
+				},
+				tieBreak: make([]float64, size+1),
+			}
+			for i := range combat.Players {
+				combat.Players[i] = Player{
+					Fighter: Fighter{
+						Stats: Stats{HP: rng.Intn(3), Initiative: rng.Intn(3)},
+					},
+					Alive: rng.Intn(2) == 0,
+					HP:    float64(rng.Intn(2)),
+				}
+				combat.tieBreak[i] = float64(rng.Intn(3))
+			}
+			combat.tieBreak[size] = float64(rng.Intn(3))
+			expected := make([]int, 0, size+1)
+			for i, player := range combat.Players {
+				if player.Alive && player.HP > 0 {
+					expected = append(expected, i)
+				}
+			}
+			expected = append(expected, -1)
+			sort.SliceStable(expected, func(i, j int) bool {
+				left, right := combat.actorStats(expected[i]), combat.actorStats(expected[j])
+				if left.Initiative != right.Initiative {
+					return left.Initiative > right.Initiative
+				}
+				if left.HP != right.HP {
+					return left.HP > right.HP
+				}
+				return combat.tieBreakValue(expected[i]) > combat.tieBreakValue(expected[j])
+			})
+			got := combat.ActorOrder()
+			if !slices.Equal(got, expected) {
+				t.Fatalf("order = %v, want %v", got, expected)
+			}
+		}
+	}
+}
 
 func TestSelectTargetThreatAndLowHP(t *testing.T) {
 	combat := NewCombat([]Fighter{

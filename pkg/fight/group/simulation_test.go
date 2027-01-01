@@ -1,6 +1,8 @@
 package group
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"reflect"
@@ -35,6 +37,159 @@ func TestSimulateManySkipLogsPreservesResults(t *testing.T) {
 	}
 	if !reflect.DeepEqual(withLogs, withoutLogs) {
 		t.Fatalf("results differ with logs disabled: %+v, %+v", withLogs, withoutLogs)
+	}
+}
+
+func complexSimulationFixture(size int) ([]Fighter, Monster) {
+	fighters := make([]Fighter, size)
+	for i := range fighters {
+		fighters[i] = Fighter{
+			Level: 40,
+			Stats: Stats{
+				HP:             700,
+				Initiative:     100,
+				AttackFire:     35,
+				AttackWater:    20,
+				CriticalStrike: 25,
+				Healing:        8,
+				HealingAura:    12,
+				Guard:          15,
+				Burn:           10,
+				Lifesteal:      10,
+				Frenzy:         8,
+				Greed:          5,
+				Shell:          10,
+			},
+			Utilities: []Utility{
+				{
+					Code:     "health_potion",
+					Restore:  150,
+					Quantity: 100,
+					Slot:     0,
+				},
+				{
+					Code:          "health_splash_potion",
+					SplashRestore: 100,
+					Quantity:      100,
+					Slot:          1,
+				},
+			},
+			UtilityCodes:      [2]string{"health_potion", "health_splash_potion"},
+			UtilityQuantities: [2]int{100, 100},
+		}
+	}
+	return fighters, Monster{
+		Name:          "test boss",
+		Type:          "raid_boss",
+		HP:            8000,
+		MaxHP:         8000,
+		Barrier:       200,
+		BarrierAmount: 200,
+		VoidDrain:     5,
+		BerserkerRage: 10,
+		Stats: Stats{
+			HP:               8000,
+			Initiative:       100,
+			AttackFire:       70,
+			AttackAir:        30,
+			CriticalStrike:   25,
+			Burn:             8,
+			Poison:           5,
+			Healing:          5,
+			Greed:            5,
+			ProtectiveBubble: 10,
+			SunShield:        10,
+		},
+		BubbleElement: -1,
+	}
+}
+
+func TestSimulateManySkipLogsPreservesComplexResults(t *testing.T) {
+	for _, size := range []int{1, 3} {
+		for _, seed := range []int64{1, 2, 42} {
+			fighters, monster := complexSimulationFixture(size)
+			options := SimulationOptions{
+				Iterations: 50,
+				RNG:        rand.New(rand.NewSource(seed)).Float64,
+			}
+			logged := SimulateMany(fighters, monster, options)
+			options.RNG = rand.New(rand.NewSource(seed)).Float64
+			options.SkipLogs = true
+			quiet := SimulateMany(fighters, monster, options)
+			for i := range logged.Results {
+				if len(logged.Results[i].Logs) == 0 || quiet.Results[i].Logs != nil {
+					t.Fatalf("size %d seed %d: unexpected logs", size, seed)
+				}
+				logged.Results[i].Logs = nil
+			}
+			if !reflect.DeepEqual(logged, quiet) {
+				t.Fatalf("size %d seed %d: results differ", size, seed)
+			}
+		}
+	}
+}
+
+func TestSimulateManyMatchesPreviousResults(t *testing.T) {
+	hash := sha256.New()
+	for _, size := range []int{1, 2, 3} {
+		for _, monsterType := range []string{"normal", "boss", "raid_boss"} {
+			for _, seed := range []int64{1, 2, 17} {
+				for _, pessimistic := range []bool{false, true} {
+					for _, skipLogs := range []bool{false, true} {
+						fighters, monster := complexSimulationFixture(size)
+						monster.Type = monsterType
+						monster.Reconstitution = 1
+						monster.Stats.Corrupted = 5
+						monster.Stats.EnchantedMirror = 10
+						for i := range fighters {
+							fighters[i].Stats.EnchantedMirror = 10
+							fighters[i].Stats.VampiricStrike = 10
+							fighters[i].Utilities[0].Antipoison = 10
+							fighters[i].Boosts = []Boost{
+								{Code: "boost_hp", Value: 10, Slot: 0},
+							}
+						}
+						options := SimulationOptions{
+							Iterations: 10,
+							RNG:        rand.New(rand.NewSource(seed)).Float64,
+							SkipLogs:   skipLogs,
+						}
+						if pessimistic {
+							options.PlayerCriticalChance = new(0)
+							options.MonsterCriticalChance = new(100)
+						}
+						result := SimulateMany(fighters, monster, options)
+						encoded, err := json.Marshal(result)
+						if err != nil {
+							t.Fatal(err)
+						}
+						hash.Write(encoded)
+					}
+				}
+			}
+		}
+	}
+	got := fmt.Sprintf("%x", hash.Sum(nil))
+	// Recorded from the simulator before the performance changes.
+	const want = "7dc981aafbfd45b978358d28e47ff5c62aa08f8a9128c35ecc88e13065df6d3d"
+	if got != want {
+		t.Fatalf("simulation results differ from previous implementation: %s", got)
+	}
+}
+
+func BenchmarkSimulateManyComplex(b *testing.B) {
+	for _, size := range []int{1, 3} {
+		b.Run(fmt.Sprintf("characters=%d", size), func(b *testing.B) {
+			fighters, monster := complexSimulationFixture(size)
+			rng := rand.New(rand.NewSource(1)).Float64
+			for b.Loop() {
+				SimulateMany(fighters, monster, SimulationOptions{
+					Iterations: 10,
+					RNG:        rng,
+					SkipLogs:   true,
+				})
+			}
+		})
 	}
 }
 

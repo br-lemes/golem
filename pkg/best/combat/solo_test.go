@@ -143,18 +143,126 @@ func TestSimulationCacheSharesEquivalentLoadouts(t *testing.T) {
 	second["ring1"], second["ring2"] = "", second["ring1"]
 	second["artifact1"], second["artifact2"] = second["artifact2"], second["artifact1"]
 	second["utility1"], second["utility2"] = second["utility2"], second["utility1"]
-	fresh := evaluateSimulationLoadoutIterations(character, monster, first, 10)
-	memory := evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	fresh := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, first, 10)
+	memory := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, second, 10)
 	setSimulationContext(&fresh, character, monster, first)
 	setSimulationContext(&memory, character, monster, second)
 	if len(processSimulationCache) != 1 || !reflect.DeepEqual(fresh, memory) {
 		t.Fatalf("memory cache mismatch: fresh=%+v memory=%+v", fresh, memory)
 	}
 	ResetSimulationCache()
-	persisted := evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	persisted := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, second, 10)
 	setSimulationContext(&persisted, character, monster, second)
 	if !reflect.DeepEqual(fresh, persisted) {
 		t.Fatalf("persistent cache mismatch: fresh=%+v persisted=%+v", fresh, persisted)
+	}
+	scoreKey := soloScoreCacheKey(character, monster, first, 10)
+	stored, found := cache.GetCombatSimulation("solo-score:"+scoreKey, simulationCacheVersion)
+	if !found || len(stored.Score) == 0 {
+		t.Fatal("solo score was not saved in the group simulation table")
+	}
+	_, found = cache.GetFightSimulation(scoreKey, simulationCacheVersion)
+	if found {
+		t.Fatal("best combat must not save scores in the best fight table")
+	}
+	var score cachedSoloScore
+	if !decodeSimulationData(stored.Score, &score) {
+		t.Fatal("could not decode solo score")
+	}
+	score.Result.AverageFinalHP++
+	stored.Score, found = encodeSimulationData(score)
+	if !found {
+		t.Fatal("could not encode solo score")
+	}
+	cache.SaveCombatSimulation(stored)
+	ResetSimulationCache()
+	persisted = (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	if persisted.AverageFinalHP != score.Result.AverageFinalHP {
+		t.Fatal("equivalent loadout did not reuse the persisted score")
+	}
+	score.Result.Winrate = -1
+	stored.Score, found = encodeSimulationData(score)
+	if !found {
+		t.Fatal("could not encode invalid solo score")
+	}
+	cache.SaveCombatSimulation(stored)
+	ResetSimulationCache()
+	persisted = (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, second, 10)
+	setSimulationContext(&persisted, character, monster, second)
+	if !reflect.DeepEqual(fresh, persisted) {
+		t.Fatal("invalid solo score was not recalculated")
+	}
+}
+
+func TestCachedSoloScoreRejectsInconsistentWinrate(t *testing.T) {
+	score := cachedSoloScore{
+		Result: cachedSimulationResult{Winrate: 40},
+		Wins:   2,
+		Fights: 5,
+	}
+	if !validCachedSoloScore(score, 5) {
+		t.Fatal("valid score was rejected")
+	}
+	score.Result.Winrate = 100
+	if validCachedSoloScore(score, 5) {
+		t.Fatal("inconsistent winrate was accepted")
+	}
+}
+
+func TestSoloConsumptionMatchesDirectSimulation(t *testing.T) {
+	character := schemas.CharacterSchema{Level: 40}
+	monster := schemas.MonsterSchema{Code: "solo_consumption", Level: 1, Hp: 10}
+	slots := map[string]string{
+		"weapon":   "mithril_sword",
+		"utility1": "health_potion",
+	}
+	fighter := simulationFighter(character.Level, slots)
+	summary := simulateGroup([]groupfight.Fighter{fighter}, groupfight.MonsterFromSchema(monster), finalSimulationIterations, 1, false)
+	metrics := groupfight.PerCharacterMetrics([]groupfight.Fighter{fighter}, summary.Results)
+	want := metrics[0].AverageConsumption[0]
+	got := (&soloSearch{}).simulationUtilityConsumption(character.Level, slots, monster)
+	if got["health_potion"] != want {
+		t.Fatalf("consumption = %v, want %v", got, want)
+	}
+}
+
+func TestSoloConsumptionReusesPersistentAggregate(t *testing.T) {
+	err := cache.Initialize(config.Storage{Cache: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ResetSimulationCache()
+	character := schemas.CharacterSchema{Level: 40}
+	monster := schemas.MonsterSchema{
+		Code:  "consumption_cache",
+		Level: 1,
+		Hp:    10,
+	}
+	slots := map[string]string{
+		"weapon":   "iron_sword",
+		"utility1": "health_potion",
+	}
+	search := &soloSearch{}
+	search.evaluateSimulationLoadoutIterations(character, monster, slots, finalSimulationIterations)
+	key := soloScoreCacheKey(character, monster, slots, finalSimulationIterations)
+	stored, found := cache.GetCombatSimulation("solo-score:"+key, simulationCacheVersion)
+	if !found {
+		t.Fatal("score not persisted")
+	}
+	var score cachedSoloScore
+	if !decodeSimulationData(stored.Score, &score) {
+		t.Fatal("could not decode score")
+	}
+	score.Result.Consumption["health_potion"] = 7
+	stored.Score, found = encodeSimulationData(score)
+	if !found {
+		t.Fatal("could not encode score")
+	}
+	cache.SaveCombatSimulation(stored)
+	ResetSimulationCache()
+	got := search.simulationUtilityConsumption(character.Level, slots, monster)
+	if got["health_potion"] != 7 {
+		t.Fatalf("persistent consumption not reused: %v", got)
 	}
 }
 
@@ -285,11 +393,11 @@ func TestSimulationUtilityConsumption(t *testing.T) {
 		"utility1": "health_boost_potion",
 		"utility2": "health_potion",
 	}
-	got := simulationUtilityConsumption(40, slots, monster)
+	got := (&soloSearch{}).simulationUtilityConsumption(40, slots, monster)
 	if got["health_boost_potion"] != 1 || got["health_potion"] != 0 || len(got) != 2 {
 		t.Fatalf("consumption = %v", got)
 	}
-	if simulationUtilityConsumption(40, map[string]string{
+	if (&soloSearch{}).simulationUtilityConsumption(40, map[string]string{
 		"weapon": "mithril_sword",
 	}, monster) != nil {
 		t.Fatal("expected no consumption without utilities")
@@ -329,7 +437,7 @@ func TestSoloProspectingEfficiency(t *testing.T) {
 	ResetSimulationCache()
 	character := schemas.CharacterSchema{Level: 40, Prospecting: 100}
 	monster := schemas.MonsterSchema{Code: "test_prospecting", Level: 1, Hp: 10}
-	result := evaluateSimulationLoadoutIterations(character, monster, map[string]string{
+	result := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, map[string]string{
 		"weapon": "mithril_sword",
 	}, 10)
 	if result.CycleCost <= 0 {
@@ -406,7 +514,7 @@ func TestValidateSimulationLoadoutUsesIndependentSeed(t *testing.T) {
 		RNG:        rand.New(rand.NewSource(2)).Float64,
 		SkipLogs:   true,
 	})
-	got := validateSimulationLoadout(10, slots, monster)
+	got := (&soloSearch{}).validateSimulationLoadout(10, slots, monster)
 	if got != expected.Winrate {
 		t.Fatalf("validation winrate = %v, want %v", got, expected.Winrate)
 	}
@@ -422,7 +530,7 @@ func BenchmarkValidateSimulationLoadout(b *testing.B) {
 		"utility1": "health_boost_potion",
 	}
 	for b.Loop() {
-		validateSimulationLoadout(40, slots, *monster)
+		(&soloSearch{}).validateSimulationLoadout(40, slots, *monster)
 	}
 }
 
@@ -445,12 +553,12 @@ func TestEvaluateUsesGroupSimulationAndPersistentCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := evaluateSimulationLoadoutIterations(character, monster, slots, 10)
+	got := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, slots, 10)
 	if got.Winrate != summary.Winrate || got.CycleCost != float32(want.Cycle.AverageCycle) || got.XP != want.XP {
 		t.Fatalf("evaluation = %+v, group performance = %+v", got, want)
 	}
 	ResetSimulationCache()
-	cached := evaluateSimulationLoadoutIterations(character, monster, slots, 10)
+	cached := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, slots, 10)
 	if cached.Winrate != got.Winrate || cached.CycleCost != got.CycleCost || cached.XP != got.XP {
 		t.Fatalf("persistent cache = %+v, original = %+v", cached, got)
 	}

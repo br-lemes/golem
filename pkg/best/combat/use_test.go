@@ -60,8 +60,8 @@ func TestFindSoloChoosesCompetingUtilityOrder(t *testing.T) {
 		"utility1": "enhanced_health_potion",
 		"utility2": "small_health_potion",
 	}
-	worseScore := evaluateSimulationLoadoutIterations(character, monster, worse, finalSimulationIterations)
-	betterScore := evaluateSimulationLoadoutIterations(character, monster, better, finalSimulationIterations)
+	worseScore := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, worse, finalSimulationIterations)
+	betterScore := (&soloSearch{}).evaluateSimulationLoadoutIterations(character, monster, better, finalSimulationIterations)
 	if worseScore.Winrate != 0 || betterScore.Winrate != 100 {
 		t.Fatalf("expected different winrates: %v and %v", worseScore.Winrate, betterScore.Winrate)
 	}
