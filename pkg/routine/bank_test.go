@@ -29,6 +29,31 @@ func TestBankDoesNothingWhenNoActionIsNeeded(t *testing.T) {
 	}
 }
 
+func TestBankIgnoresMinimumForUnusedUtilitySlot(t *testing.T) {
+	character := schemas.CharacterSchema{InventoryMaxItems: 10}
+	d := deps{
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return nil, nil
+		},
+	}
+	for _, opts := range []BankOptions{{Utility1Limit: 1}, {Utility2Limit: 1}} {
+		_, err := bank(d, character, opts)
+		if err != nil {
+			t.Fatalf("unused utility slot with options %+v: %v", opts, err)
+		}
+	}
+}
+
+func TestBankRejectsMinimumAboveLimitForManagedUtility(t *testing.T) {
+	_, err := bank(deps{}, schemas.CharacterSchema{}, BankOptions{
+		Utility1:      "small_health_potion",
+		Utility1Limit: 1,
+	})
+	if err == nil {
+		t.Fatal("expected an error when the utility minimum exceeds its limit")
+	}
+}
+
 func TestBankDoesNotRestockTravelPotionsWhenTeleportIsDisabled(t *testing.T) {
 	character := schemas.CharacterSchema{InventoryMaxItems: 10}
 	moved := false

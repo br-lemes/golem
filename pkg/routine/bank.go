@@ -1,6 +1,10 @@
 package routine
 
-import "github.com/br-lemes/golem/pkg/schemas"
+import (
+	"fmt"
+
+	"github.com/br-lemes/golem/pkg/schemas"
+)
 
 type BankOptions struct {
 	Movement        MoveOptions
@@ -9,6 +13,10 @@ type BankOptions struct {
 	FoodReserve     int
 	Utility1Reserve int
 	Utility2Reserve int
+	Utility1Limit   int
+	Utility2Limit   int
+	Utility1Minimum int
+	Utility2Minimum int
 	Food            string // "" = disabled; "auto" = best available; otherwise, code
 	FoodOnly        bool
 	NoFood          bool
@@ -20,8 +28,16 @@ func Bank(character schemas.CharacterSchema, opts BankOptions) (schemas.Characte
 }
 
 func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.CharacterSchema, error) {
+	if opts.Utility1Limit < 0 || opts.Utility2Limit < 0 || opts.Utility1Minimum < 0 || opts.Utility2Minimum < 0 {
+		return character, fmt.Errorf("utility limits and minimums must not be negative")
+	}
+	for _, slot := range utilitySlots(character, opts) {
+		if slot.limit < 1 || slot.limit > utilityMaxStack || (slot.code != "" && slot.minimum > slot.limit) {
+			return character, fmt.Errorf("invalid utility policy for %s", slot.slot)
+		}
+	}
 	var err error
-	character, err = utilityInventoryRestock(d, character, opts.Utility1, opts.Utility2)
+	character, err = utilityInventoryRestock(d, character, opts)
 	if err != nil {
 		return character, err
 	}
@@ -43,7 +59,7 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 	for _, item := range bankItems {
 		bankQty[item.Code] += item.Quantity
 	}
-	needsUtility, err := utilityCheck(character, opts.Utility1, opts.Utility2, bankQty)
+	needsUtility, err := utilityCheck(character, opts, bankQty)
 	if err != nil {
 		return character, err
 	}
@@ -76,10 +92,18 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 			bankQty[item.Code] += item.Quantity
 		}
 	}
+	character, err = trimUtilityLimits(d, character, opts, bankQty)
+	if err != nil {
+		return character, err
+	}
 	foodTarget := plan.FoodQuantity
 	reserve1 := plan.Utility1ReserveQuantity
 	reserve2 := plan.Utility2ReserveQuantity
-	character, err = utilityRestock(d, character, opts.Utility1, opts.Utility2, bankQty, reserve1, reserve2)
+	character, err = utilityRestock(d, character, opts, bankQty, reserve1, reserve2)
+	if err != nil {
+		return character, err
+	}
+	err = validateUtilityMinimums(character, opts)
 	if err != nil {
 		return character, err
 	}
@@ -93,8 +117,8 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 }
 
 func needsUtilityTopUp(character schemas.CharacterSchema, opts BankOptions, bankQty map[string]int) bool {
-	for _, slot := range utilitySlots(character, opts.Utility1, opts.Utility2) {
-		if slot.code != "" && bankQty[slot.code] > 0 && (slot.curCode != slot.code || slot.curQty < utilityMaxStack) {
+	for _, slot := range utilitySlots(character, opts) {
+		if slot.code != "" && bankQty[slot.code] > 0 && (slot.curCode != slot.code || slot.curQty < slot.limit) {
 			return true
 		}
 	}

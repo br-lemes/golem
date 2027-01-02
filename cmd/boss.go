@@ -42,6 +42,10 @@ Arguments:
 		if err != nil {
 			return err
 		}
+		err = fightUtilityLimitsValidate(flags)
+		if err != nil {
+			return err
+		}
 		targetFlags, err := utils.ReadFlags[bossTargetFlags](cmd)
 		if err != nil {
 			return err
@@ -147,6 +151,18 @@ Arguments:
 				return err
 			}
 		}
+		equipmentForAnalysis := make([]map[string]string, len(team))
+		for i, character := range team {
+			if flags.NoEquip {
+				equipmentForAnalysis[i] = fightCurrentEquipment(character)
+			} else {
+				equipmentForAnalysis[i] = result.Characters[i].Equipment
+			}
+		}
+		err = fightAnalyzeUtilities(team, equipmentForAnalysis, options, *boss)
+		if err != nil {
+			return err
+		}
 		if flags.Preview {
 			preview := fightPreview{
 				Monster:    code,
@@ -161,13 +177,7 @@ Arguments:
 				if err != nil {
 					return err
 				}
-				preview.Characters = append(preview.Characters, fightCharacterPreview{
-					Character: characterName,
-					Food:      option.Food,
-					Utility1:  option.Utility1,
-					Utility2:  option.Utility2,
-					Inventory: plan,
-				})
+				preview.Characters = append(preview.Characters, fightPreviewCharacter(characterName, option, plan))
 			}
 			return console.Auto(preview)
 		}
@@ -228,6 +238,8 @@ func bossApplyPlannedUtilities(options []fightOptions, equipment []routine.TeamE
 		first, second := member.Equipment["utility1"], member.Equipment["utility2"]
 		if options[i].Utility1 == second && options[i].Utility2 == first && first != second {
 			options[i].Utility1Reserve, options[i].Utility2Reserve = options[i].Utility2Reserve, options[i].Utility1Reserve
+			options[i].Utility1Limit, options[i].Utility2Limit = options[i].Utility2Limit, options[i].Utility1Limit
+			options[i].Utility1Minimum, options[i].Utility2Minimum = options[i].Utility2Minimum, options[i].Utility1Minimum
 		}
 		options[i].Utility1, options[i].Utility2 = first, second
 	}

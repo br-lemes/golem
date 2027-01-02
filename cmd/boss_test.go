@@ -251,6 +251,10 @@ func TestBossApplyPlannedUtilitiesPreservesReserves(t *testing.T) {
 			Utility2:        "health_potion",
 			Utility1Reserve: 10,
 			Utility2Reserve: 20,
+			Utility1Limit:   37,
+			Utility2Limit:   38,
+			Utility1Minimum: 3,
+			Utility2Minimum: 1,
 		},
 		{
 			Utility1:        "health_potion",
@@ -289,6 +293,9 @@ func TestBossApplyPlannedUtilitiesPreservesReserves(t *testing.T) {
 	}
 	if options[0].Utility1Reserve != 20 || options[0].Utility2Reserve != 10 {
 		t.Fatalf("reserves were not moved with utilities: %+v", options[0])
+	}
+	if options[0].Utility1Limit != 38 || options[0].Utility2Limit != 37 || options[0].Utility1Minimum != 1 || options[0].Utility2Minimum != 3 {
+		t.Fatalf("limits and minimums were not moved with utilities: %+v", options[0])
 	}
 	if options[1].Utility1Reserve != 30 || options[1].Utility2Reserve != 5 {
 		t.Fatalf("unchanged utilities changed reserves: %+v", options[1])

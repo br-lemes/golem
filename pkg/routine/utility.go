@@ -15,6 +15,9 @@ type utilitySlot struct {
 	code    string
 	curCode string
 	curQty  int
+	limit   int
+	minimum int
+	strict  bool
 }
 
 type pendingUtility struct {
@@ -98,31 +101,51 @@ func clearUtilities(d deps, character schemas.CharacterSchema, slots []string, m
 	}
 }
 
-func utilitySlots(character schemas.CharacterSchema, utility1, utility2 string) []*utilitySlot {
-	return []*utilitySlot{
+func utilitySlots(character schemas.CharacterSchema, opts BankOptions) []*utilitySlot {
+	slots := []*utilitySlot{
 		{
-			"utility1",
-			utility1,
-			character.Utility1Slot,
-			character.Utility1SlotQuantity,
+			slot:    "utility1",
+			code:    opts.Utility1,
+			curCode: character.Utility1Slot,
+			curQty:  character.Utility1SlotQuantity,
+			limit:   utilityMaxStack,
+			minimum: utilityMinThreshold,
 		},
 		{
-			"utility2",
-			utility2,
-			character.Utility2Slot,
-			character.Utility2SlotQuantity,
+			slot:    "utility2",
+			code:    opts.Utility2,
+			curCode: character.Utility2Slot,
+			curQty:  character.Utility2SlotQuantity,
+			limit:   utilityMaxStack,
+			minimum: utilityMinThreshold,
 		},
 	}
+	for i, policy := range [2]struct{ limit, minimum int }{
+		{opts.Utility1Limit, opts.Utility1Minimum},
+		{opts.Utility2Limit, opts.Utility2Minimum},
+	} {
+		if policy.limit > 0 {
+			slots[i].limit = policy.limit
+		}
+		if policy.minimum > 0 {
+			slots[i].minimum = policy.minimum
+			slots[i].strict = true
+		}
+	}
+	return slots
 }
 
-func utilityCheck(character schemas.CharacterSchema, utility1, utility2 string, bankQty map[string]int) (bool, error) {
-	slots := utilitySlots(character, utility1, utility2)
+func utilityCheck(character schemas.CharacterSchema, opts BankOptions, bankQty map[string]int) (bool, error) {
+	slots := utilitySlots(character, opts)
 	var needsAttention []*utilitySlot
 	for _, s := range slots {
 		if s.code == "" {
 			continue
 		}
-		if s.curCode != s.code || s.curQty < utilityMinThreshold {
+		if s.curCode == s.code && s.curQty > s.limit {
+			return true, nil
+		}
+		if s.curCode != s.code || s.curQty < s.minimum {
 			needsAttention = append(needsAttention, s)
 		}
 	}
@@ -133,15 +156,22 @@ func utilityCheck(character schemas.CharacterSchema, utility1, utility2 string, 
 		current := 0
 		if s.curCode == s.code {
 			current = s.curQty
+		} else {
+			current = inventoryItemQuantity(character, s.code)
 		}
 		return current + bankQty[s.code]
 	}
-	err := checkDepleted(utility1, utility2, slots, predicted)
+	err := checkDepleted(opts.Utility1, opts.Utility2, slots, predicted)
 	if err != nil {
 		return false, err
 	}
 	for _, s := range needsAttention {
-		if bankQty[s.code] > 0 {
+		if s.strict && predicted(s) < s.minimum {
+			return false, fmt.Errorf("utility %s in %s needs at least %d for one fight", s.code, s.slot, s.minimum)
+		}
+	}
+	for _, s := range needsAttention {
+		if bankQty[s.code] > 0 || (s.curCode != s.code && inventoryItemQuantity(character, s.code) > 0) {
 			return true, nil
 		}
 		console.Printf("  No %s available in bank to fill %s\n", s.code, s.slot)
@@ -167,14 +197,14 @@ func checkDepleted(utility1, utility2 string, slots []*utilitySlot, qty func(*ut
 	return nil
 }
 
-func utilityRestock(d deps, character schemas.CharacterSchema, utility1, utility2 string, bankQty map[string]int, reserve1, reserve2 int) (schemas.CharacterSchema, error) {
-	slots := utilitySlots(character, utility1, utility2)
+func utilityRestock(d deps, character schemas.CharacterSchema, opts BankOptions, bankQty map[string]int, reserve1, reserve2 int) (schemas.CharacterSchema, error) {
+	slots := utilitySlots(character, opts)
 	reserveQuantities := []int{reserve1, reserve2}
 	for _, s := range slots {
 		if s.code == "" || bankQty[s.code] <= 0 {
 			continue
 		}
-		if s.curCode == s.code && s.curQty >= utilityMaxStack {
+		if s.curCode == s.code && s.curQty >= s.limit {
 			continue
 		}
 		if s.curCode != "" && s.curCode != s.code {
@@ -189,7 +219,7 @@ func utilityRestock(d deps, character schemas.CharacterSchema, utility1, utility
 			s.curCode = ""
 			s.curQty = 0
 		}
-		remaining := utilityMaxStack - s.curQty
+		remaining := s.limit - s.curQty
 		filled := 0
 		for remaining > 0 && bankQty[s.code] > 0 {
 			freeSpace := character.InventoryMaxItems - totalItems(character)
@@ -217,7 +247,7 @@ func utilityRestock(d deps, character schemas.CharacterSchema, utility1, utility
 			filled += chunk
 		}
 		if remaining > 0 {
-			console.Printf("  Only %d/%d %s filled for %s\n", filled, utilityMaxStack-s.curQty, s.code, s.slot)
+			console.Printf("  Only %d/%d %s filled for %s\n", filled, s.limit-s.curQty, s.code, s.slot)
 		}
 	}
 	for index, s := range slots {
@@ -241,15 +271,15 @@ func utilityRestock(d deps, character schemas.CharacterSchema, utility1, utility
 	return character, nil
 }
 
-func utilityInventoryRestock(d deps, character schemas.CharacterSchema, utility1, utility2 string) (schemas.CharacterSchema, error) {
-	for _, s := range utilitySlots(character, utility1, utility2) {
+func utilityInventoryRestock(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.CharacterSchema, error) {
+	for _, s := range utilitySlots(character, opts) {
 		if s.code == "" || (s.curCode != "" && s.curCode != s.code) {
 			continue
 		}
-		if !characterAtBank(character) && s.curCode == s.code && s.curQty >= utilityMinThreshold {
+		if !characterAtBank(character) && s.curCode == s.code && s.curQty >= s.minimum {
 			continue
 		}
-		quantity := min(utilityMaxStack-s.curQty, inventoryItemQuantity(character, s.code))
+		quantity := min(s.limit-s.curQty, inventoryItemQuantity(character, s.code))
 		if quantity <= 0 {
 			continue
 		}
@@ -264,4 +294,46 @@ func utilityInventoryRestock(d deps, character schemas.CharacterSchema, utility1
 		character = result.Character
 	}
 	return character, nil
+}
+
+func trimUtilityLimits(d deps, character schemas.CharacterSchema, opts BankOptions, bankQty map[string]int) (schemas.CharacterSchema, error) {
+	for _, slot := range utilitySlots(character, opts) {
+		if slot.code == "" || slot.curCode != slot.code {
+			continue
+		}
+		for excess := slot.curQty - slot.limit; excess > 0; {
+			quantity := min(excess, InventorySpace(character))
+			if quantity <= 0 {
+				return character, fmt.Errorf("not enough inventory space to limit %s", slot.code)
+			}
+			result, err := d.myActionUnequip(character.Name, []schemas.UnequipSchema{{
+				Slot:     slot.slot,
+				Quantity: &quantity,
+			}})
+			if err != nil {
+				return character, err
+			}
+			character = result.Character
+			deposit, err := d.myActionBankDepositItem(character.Name, []schemas.SimpleItemSchema{{
+				Code:     slot.code,
+				Quantity: quantity,
+			}})
+			if err != nil {
+				return character, err
+			}
+			character = deposit.Character
+			bankQty[slot.code] += quantity
+			excess -= quantity
+		}
+	}
+	return character, nil
+}
+
+func validateUtilityMinimums(character schemas.CharacterSchema, opts BankOptions) error {
+	for _, slot := range utilitySlots(character, opts) {
+		if slot.code != "" && slot.strict && (slot.curCode != slot.code || slot.curQty < slot.minimum) {
+			return fmt.Errorf("utility %s in %s needs at least %d for one fight", slot.code, slot.slot, slot.minimum)
+		}
+	}
+	return nil
 }

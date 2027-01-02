@@ -18,6 +18,101 @@ func clearUtilitiesTestCharacter() schemas.CharacterSchema {
 	}
 }
 
+func TestUtilityPolicyUsesSimulatedMinimum(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Utility1Slot = "health_boost_potion"
+	character.Utility1SlotQuantity = 1
+	opts := BankOptions{
+		Utility1:        "health_boost_potion",
+		Utility1Limit:   37,
+		Utility1Minimum: 1,
+	}
+	needed, err := utilityCheck(character, opts, nil)
+	if err != nil || needed {
+		t.Fatalf("one remaining boost should be enough: needed=%t error=%v", needed, err)
+	}
+	character.Utility1SlotQuantity = 38
+	needed, err = utilityCheck(character, opts, nil)
+	if err != nil || !needed {
+		t.Fatalf("stack above limit needs trimming: needed=%t error=%v", needed, err)
+	}
+	character.Utility1SlotQuantity = 37
+	if needsUtilityTopUp(character, opts, map[string]int{
+		"health_boost_potion": 100,
+	}) {
+		t.Fatal("stack at its configured limit should not be topped up")
+	}
+	character.Utility1SlotQuantity = 0
+	_, err = utilityCheck(character, opts, nil)
+	if err == nil {
+		t.Fatal("expected depleted utility error")
+	}
+	character.Utility1SlotQuantity = 2
+	opts.Utility1Minimum = 3
+	_, err = utilityCheck(character, opts, nil)
+	if err == nil {
+		t.Fatal("expected error below simulated minimum")
+	}
+}
+
+func TestUtilityPolicyTrimsEquippedStack(t *testing.T) {
+	character := clearUtilitiesTestCharacter()
+	character.Utility1Slot = "health_boost_potion"
+	character.Utility1SlotQuantity = 100
+	opts := BankOptions{
+		Utility1:        "health_boost_potion",
+		Utility1Limit:   37,
+		Utility1Minimum: 1,
+	}
+	bank := map[string]int{}
+	unequipped, deposited := 0, 0
+	d := deps{
+		myActionUnequip: func(name string, slots []schemas.UnequipSchema) (schemas.EquipmentTransactionSchema, error) {
+			unequipped += *slots[0].Quantity
+			character.Utility1SlotQuantity -= *slots[0].Quantity
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+		myActionBankDepositItem: func(name string, items []schemas.SimpleItemSchema) (schemas.BankItemTransactionSchema, error) {
+			deposited += items[0].Quantity
+			return schemas.BankItemTransactionSchema{Character: character}, nil
+		},
+	}
+	got, err := trimUtilityLimits(d, character, opts, bank)
+	if err != nil || got.Utility1SlotQuantity != 37 || unequipped != 63 || deposited != 63 || bank[opts.Utility1] != 63 {
+		t.Fatalf("character=%+v unequipped=%d deposited=%d bank=%v error=%v", got, unequipped, deposited, bank, err)
+	}
+}
+
+func TestUtilityInventoryRestockRespectsLimit(t *testing.T) {
+	items := []schemas.InventorySlotSchema{{
+		Code:     "health_boost_potion",
+		Quantity: 100,
+	}}
+	character := schemas.CharacterSchema{
+		Inventory:            &items,
+		Utility1Slot:         "health_boost_potion",
+		Utility1SlotQuantity: 1,
+	}
+	opts := BankOptions{
+		Utility1:        "health_boost_potion",
+		Utility1Limit:   37,
+		Utility1Minimum: 2,
+	}
+	d := deps{
+		myActionEquip: func(_ string, equipment []schemas.EquipSchema) (schemas.EquipmentTransactionSchema, error) {
+			if len(equipment) != 1 || *equipment[0].Quantity != 36 {
+				t.Fatalf("unexpected quantity: %v", equipment)
+			}
+			character.Utility1SlotQuantity += *equipment[0].Quantity
+			return schemas.EquipmentTransactionSchema{Character: character}, nil
+		},
+	}
+	got, err := utilityInventoryRestock(d, character, opts)
+	if err != nil || got.Utility1SlotQuantity != 37 {
+		t.Fatalf("character = %+v, error = %v", got, err)
+	}
+}
+
 func TestClearUtilitiesSkipsSlotsWithoutItems(t *testing.T) {
 	character := schemas.CharacterSchema{Utility2Slot: ""}
 	got, err := clearUtilities(deps{}, character, []string{
@@ -230,14 +325,16 @@ func TestUtilityCheck(t *testing.T) {
 		Utility1Slot:         "small_health_potion",
 		Utility1SlotQuantity: utilityMinThreshold,
 	}
-	needs, err := utilityCheck(completed, "small_health_potion", "", nil)
+	needs, err := utilityCheck(completed, BankOptions{
+		Utility1: "small_health_potion",
+	}, nil)
 	if needs || err != nil {
 		t.Fatalf("utilityCheck() = %t, %v, want no attention", needs, err)
 	}
 
-	needs, err = utilityCheck(schemas.CharacterSchema{}, "small_health_potion", "", map[string]int{
-		"small_health_potion": 1,
-	})
+	needs, err = utilityCheck(schemas.CharacterSchema{}, BankOptions{
+		Utility1: "small_health_potion",
+	}, map[string]int{"small_health_potion": 1})
 	if !needs || err != nil {
 		t.Fatalf("utilityCheck() = %t, %v, want attention", needs, err)
 	}
@@ -261,24 +358,33 @@ func TestUtilityInventoryRestockUsesRefillThreshold(t *testing.T) {
 			return schemas.EquipmentTransactionSchema{Character: character}, nil
 		},
 	}
-	_, err := utilityInventoryRestock(d, character, "antidote", "")
+	_, err := utilityInventoryRestock(d, character, BankOptions{
+		Utility1: "antidote",
+	})
 	if err != nil || calls != 0 {
 		t.Fatalf("utility at threshold triggered refill: calls=%d error=%v", calls, err)
 	}
 	character.Utility1SlotQuantity--
-	result, err := utilityInventoryRestock(d, character, "antidote", "")
+	result, err := utilityInventoryRestock(d, character, BankOptions{
+		Utility1: "antidote",
+	})
 	if err != nil || calls != 1 || result.Utility1SlotQuantity != utilityMinThreshold-1+20 {
 		t.Fatalf("utility below threshold: result=%+v calls=%d error=%v", result, calls, err)
 	}
 }
 
 func TestUtilityCheckReturnsDepletedErrors(t *testing.T) {
-	_, err := utilityCheck(schemas.CharacterSchema{}, "small_health_potion", "", nil)
+	_, err := utilityCheck(schemas.CharacterSchema{}, BankOptions{
+		Utility1: "small_health_potion",
+	}, nil)
 	if err == nil {
 		t.Fatal("utilityCheck() returned nil error, want depleted utility error")
 	}
 
-	_, err = utilityCheck(schemas.CharacterSchema{}, "small_health_potion", "small_health_potion", nil)
+	_, err = utilityCheck(schemas.CharacterSchema{}, BankOptions{
+		Utility1: "small_health_potion",
+		Utility2: "small_health_potion",
+	}, nil)
 	if err == nil {
 		t.Fatal("utilityCheck() returned nil error, want shared depleted utility error")
 	}
@@ -290,14 +396,16 @@ func TestUtilityCheckHandlesUnavailableBankStock(t *testing.T) {
 		Utility1SlotQuantity: utilityMinThreshold - 1,
 	}
 
-	needs, err := utilityCheck(character, "small_health_potion", "", nil)
+	needs, err := utilityCheck(character, BankOptions{
+		Utility1: "small_health_potion",
+	}, nil)
 	if needs || err != nil {
 		t.Fatalf("utilityCheck() = %t, %v, want no restock", needs, err)
 	}
 }
 
 func TestCheckDepletedSkipsEmptySlots(t *testing.T) {
-	slots := utilitySlots(schemas.CharacterSchema{}, "", "")
+	slots := utilitySlots(schemas.CharacterSchema{}, BankOptions{})
 	err := checkDepleted("", "", slots, func(*utilitySlot) int { return 0 })
 	if err != nil {
 		t.Fatalf("checkDepleted() error = %v, want nil", err)
@@ -310,7 +418,10 @@ func TestCheckDepletedAllowsSharedUtilityWithStock(t *testing.T) {
 		Utility1SlotQuantity: 1,
 		Utility2Slot:         "small_health_potion",
 	}
-	slots := utilitySlots(character, "small_health_potion", "small_health_potion")
+	slots := utilitySlots(character, BankOptions{
+		Utility1: "small_health_potion",
+		Utility2: "small_health_potion",
+	})
 	err := checkDepleted("small_health_potion", "small_health_potion", slots, func(slot *utilitySlot) int {
 		return slot.curQty
 	})
@@ -341,9 +452,9 @@ func TestUtilityRestockUnequipsWithdrawsAndEquips(t *testing.T) {
 		},
 	}
 
-	_, err := utilityRestock(d, character, "small_health_potion", "", map[string]int{
-		"small_health_potion": 2,
-	}, 0, 0)
+	_, err := utilityRestock(d, character, BankOptions{
+		Utility1: "small_health_potion",
+	}, map[string]int{"small_health_potion": 2}, 0, 0)
 	if err != nil || !unequipped || !withdrawn || !equipped {
 		t.Fatalf("utilityRestock() error = %v, calls = %t/%t/%t", err, unequipped, withdrawn, equipped)
 	}
@@ -358,9 +469,9 @@ func TestUtilityRestockStopsWithoutInventorySpace(t *testing.T) {
 		InventoryMaxItems: 1,
 	}
 
-	got, err := utilityRestock(deps{}, character, "small_health_potion", "", map[string]int{
-		"small_health_potion": 1,
-	}, 0, 0)
+	got, err := utilityRestock(deps{}, character, BankOptions{
+		Utility1: "small_health_potion",
+	}, map[string]int{"small_health_potion": 1}, 0, 0)
 	if err != nil || got != character {
 		t.Fatalf("utilityRestock() = %#v, %v, want unchanged character", got, err)
 	}
@@ -386,9 +497,9 @@ func TestUtilityRestockSkipsFullUtility(t *testing.T) {
 		},
 	}
 
-	got, err := utilityRestock(d, character, "small_health_potion", "", map[string]int{
-		"small_health_potion": 1,
-	}, 0, 0)
+	got, err := utilityRestock(d, character, BankOptions{
+		Utility1: "small_health_potion",
+	}, map[string]int{"small_health_potion": 1}, 0, 0)
 	if err != nil || got != character {
 		t.Fatalf("utilityRestock() = %#v, %v, want unchanged character", got, err)
 	}
@@ -416,9 +527,9 @@ func TestUtilityRestockLimitsChunkToInventorySpace(t *testing.T) {
 		},
 	}
 
-	_, err := utilityRestock(d, character, "small_health_potion", "", map[string]int{
-		"small_health_potion": 100,
-	}, 0, 0)
+	_, err := utilityRestock(d, character, BankOptions{
+		Utility1: "small_health_potion",
+	}, map[string]int{"small_health_potion": 100}, 0, 0)
 	if err != nil || !called {
 		t.Fatalf("utilityRestock() error = %v, called = %t", err, called)
 	}
@@ -468,9 +579,9 @@ func TestUtilityRestockReturnsErrors(t *testing.T) {
 			if test.name == "unequip" {
 				character.Utility1Slot = "old_utility"
 			}
-			_, err := utilityRestock(test.deps, character, "small_health_potion", "", map[string]int{
-				"small_health_potion": 1,
-			}, 0, 0)
+			_, err := utilityRestock(test.deps, character, BankOptions{
+				Utility1: "small_health_potion",
+			}, map[string]int{"small_health_potion": 1}, 0, 0)
 			if err == nil || err.Error() != test.want.Error() {
 				t.Fatalf("utilityRestock() error = %v, want %v", err, test.want)
 			}

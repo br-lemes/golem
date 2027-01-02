@@ -2,10 +2,11 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/br-lemes/golem/pkg/api"
-	"github.com/br-lemes/golem/pkg/best"
+	"github.com/br-lemes/golem/pkg/best/combat"
 	"github.com/br-lemes/golem/pkg/catalog"
 	"github.com/br-lemes/golem/pkg/completion"
 	"github.com/br-lemes/golem/pkg/console"
@@ -32,8 +33,10 @@ type fightFlags struct {
 	Preview         bool     `flag:"preview" desc:"show the planned inventory without taking actions"`
 	Utility1        []string `flag:"utility1" desc:"item code(s) to auto-refill in utility1 slot; repeat per character"`
 	Utility1Reserve int      `flag:"utility1-reserve" desc:"percentage of planned inventory space reserved for utility1"`
+	Utility1Limit   int      `flag:"utility1-limit" default:"100" desc:"maximum equipped quantity for utility1"`
 	Utility2        []string `flag:"utility2" desc:"item code(s) to auto-refill in utility2 slot; repeat per character"`
 	Utility2Reserve int      `flag:"utility2-reserve" desc:"percentage of planned inventory space reserved for utility2"`
+	Utility2Limit   int      `flag:"utility2-limit" default:"100" desc:"maximum equipped quantity for utility2"`
 }
 
 var fightCmd = &cobra.Command{
@@ -51,6 +54,10 @@ Arguments:
 		code := args[1]
 
 		flags, err := utils.ReadFlags[fightFlags](cmd)
+		if err != nil {
+			return err
+		}
+		err = fightUtilityLimitsValidate(flags)
 		if err != nil {
 			return err
 		}
@@ -120,65 +127,56 @@ Arguments:
 				return fmt.Errorf("level %d cannot be reached while fighting %s; this monster grants XP up to level %d", flags.Level, code, maxMonsterLevel)
 			}
 		}
-		var fightResult best.Result
+		var winrate float32
+		var equipment map[string]string
 		if !flags.NoEquip {
-			fightOptions := best.FightOptions{
+			fightOptions := combat.FightOptions{
 				Without: flags.Without,
 				Use:     flags.Use,
 			}
-			fightResult, err = best.FindFightByName(name, *monster, fightOptions)
+			winrate, equipment, err = findFightCombat(character, *monster, fightOptions)
 			if err != nil {
 				return err
 			}
-			if fightResult.Winrate < 100 && !flags.AllowUnsafe {
-				return fmt.Errorf("cannot safely fight %s: simulated winrate is %.2f%%", monster.Code, fightResult.Winrate)
-			}
-			utility1 := fightResult.FinalEquipment["utility1"]
-			utility2 := fightResult.FinalEquipment["utility2"]
-			utilitiesRequired := utility1 != "" || utility2 != ""
-			if utilitiesRequired && !flags.UseUtilities {
-				return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
-			}
-			if !utilitiesRequired && flags.UseUtilities {
-				return fmt.Errorf("simulator does not require utilities; remove --use-utilities")
-			}
-			if utilitiesRequired && (options.Utility1 != "" || options.Utility2 != "") {
-				return fmt.Errorf("--utility1 and --utility2 cannot override utilities selected by the simulator")
-			}
-			if utilitiesRequired {
-				options.Utility1 = utility1
-				options.Utility2 = utility2
+			err = fightApplyCombatResult(winrate, equipment, &options, flags, monster.Code)
+			if err != nil {
+				return err
 			}
 		}
+		if flags.NoEquip {
+			equipment = fightCurrentEquipment(character)
+		}
+		analyzed := []fightOptions{options}
+		err = fightAnalyzeUtilities([]schemas.CharacterSchema{character}, []map[string]string{equipment}, analyzed, *monster)
+		if err != nil {
+			return err
+		}
+		options = analyzed[0]
 		if flags.Preview {
 			plan, err := routine.PlanInventory(character, movement.NoTeleport, options.foodReserve(), options.Utility1Reserve, options.Utility2Reserve)
 			if err != nil {
 				return err
 			}
 			return console.Auto(fightPreview{
-				Monster: monster.Code,
-				Winrate: float64(fightResult.Winrate),
-				Characters: []fightCharacterPreview{{
-					Character: name,
-					Food:      options.Food,
-					Utility1:  options.Utility1,
-					Utility2:  options.Utility2,
-					Inventory: plan,
-				}},
+				Monster:    monster.Code,
+				Winrate:    float64(winrate),
+				Characters: []fightCharacterPreview{fightPreviewCharacter(name, options, plan)},
 			})
 		}
 		if !flags.NoEquip {
-			equipments := make([]schemas.EquipSchema, 0, len(fightResult.Equipment))
-			for slot, code := range fightResult.Equipment {
-				equipments = append(equipments, schemas.EquipSchema{
-					Code: code,
-					Slot: slot,
-				})
+			planned, err := routine.PrepareTeamEquipment([]routine.TeamEquipment{{
+				Character: character,
+				Equipment: equipment,
+			}}, movement)
+			if err != nil {
+				return err
 			}
-			character, err = routine.Equip(name, equipments, routine.EquipOptions{
-				Movement:  movement,
-				Utilities: fightResult.Utilities,
-			})
+			if flags.UseUtilities {
+				plannedOptions := []fightOptions{options}
+				bossApplyPlannedUtilities(plannedOptions, planned)
+				options = plannedOptions[0]
+			}
+			character, err = routine.EquipTeamMember(planned[0], movement)
 			if err != nil {
 				return err
 			}
@@ -215,6 +213,41 @@ Arguments:
 	},
 }
 
+func findFightCombat(character schemas.CharacterSchema, monster schemas.MonsterSchema, options combat.FightOptions) (float32, map[string]string, error) {
+	if monster.Type != "boss" && monster.Type != "raid_boss" {
+		result, err := combat.FindFightForCharacter(character, monster, options)
+		return result.Winrate, result.Equipment, err
+	}
+	result, err := combat.FindTeam([]schemas.CharacterSchema{character}, monster, options)
+	if err != nil {
+		return 0, nil, err
+	}
+	return result.Winrate, result.Characters[0].Equipment, nil
+}
+
+func fightApplyCombatResult(winrate float32, equipment map[string]string, options *fightOptions, flags fightFlags, monster string) error {
+	if winrate < 100 && !flags.AllowUnsafe {
+		return fmt.Errorf("cannot safely fight %s: simulated winrate is %.2f%%", monster, winrate)
+	}
+	utility1 := equipment["utility1"]
+	utility2 := equipment["utility2"]
+	utilitiesRequired := utility1 != "" || utility2 != ""
+	if utilitiesRequired && !flags.UseUtilities {
+		return fmt.Errorf("simulator requires utilities; use --use-utilities to allow them")
+	}
+	if !utilitiesRequired && flags.UseUtilities {
+		return fmt.Errorf("simulator does not require utilities; remove --use-utilities")
+	}
+	if utilitiesRequired && (options.Utility1 != "" || options.Utility2 != "") {
+		return fmt.Errorf("--utility1 and --utility2 cannot override utilities selected by the simulator")
+	}
+	if utilitiesRequired {
+		options.Utility1 = utility1
+		options.Utility2 = utility2
+	}
+	return nil
+}
+
 type fightPreview struct {
 	Monster    string                  `json:"monster"`
 	Winrate    float64                 `json:"winrate,omitempty"`
@@ -222,11 +255,34 @@ type fightPreview struct {
 }
 
 type fightCharacterPreview struct {
-	Character string                `json:"character"`
-	Food      string                `json:"food"`
-	Utility1  string                `json:"utility1,omitempty"`
-	Utility2  string                `json:"utility2,omitempty"`
-	Inventory routine.InventoryPlan `json:"inventory"`
+	Character       string                `json:"character"`
+	Food            string                `json:"food"`
+	Utility1        string                `json:"utility1,omitempty"`
+	Utility2        string                `json:"utility2,omitempty"`
+	Utility1Limit   int                   `json:"utility1_limit,omitempty"`
+	Utility2Limit   int                   `json:"utility2_limit,omitempty"`
+	Utility1Minimum int                   `json:"utility1_minimum,omitempty"`
+	Utility2Minimum int                   `json:"utility2_minimum,omitempty"`
+	Inventory       routine.InventoryPlan `json:"inventory"`
+}
+
+func fightPreviewCharacter(name string, options fightOptions, inventory routine.InventoryPlan) fightCharacterPreview {
+	preview := fightCharacterPreview{
+		Character: name,
+		Food:      options.Food,
+		Utility1:  options.Utility1,
+		Utility2:  options.Utility2,
+		Inventory: inventory,
+	}
+	if options.Utility1 != "" {
+		preview.Utility1Limit = options.Utility1Limit
+		preview.Utility1Minimum = options.Utility1Minimum
+	}
+	if options.Utility2 != "" {
+		preview.Utility2Limit = options.Utility2Limit
+		preview.Utility2Minimum = options.Utility2Minimum
+	}
+	return preview
 }
 
 type fightOptions struct {
@@ -240,6 +296,10 @@ type fightOptions struct {
 	FoodReserve     int
 	Utility1Reserve int
 	Utility2Reserve int
+	Utility1Limit   int
+	Utility2Limit   int
+	Utility1Minimum int
+	Utility2Minimum int
 }
 
 func (flags fightFlags) options(index, characterCount int) (fightOptions, error) {
@@ -262,7 +322,78 @@ func (flags fightFlags) options(index, characterCount int) (fightOptions, error)
 		FoodReserve:     flags.FoodReserve,
 		Utility1Reserve: flags.Utility1Reserve,
 		Utility2Reserve: flags.Utility2Reserve,
+		Utility1Limit:   flags.Utility1Limit,
+		Utility2Limit:   flags.Utility2Limit,
 	}, nil
+}
+
+func fightUtilityLimitsValidate(flags fightFlags) error {
+	if flags.Utility1Limit < 1 || flags.Utility1Limit > 100 {
+		return fmt.Errorf("--utility1-limit must be between 1 and 100")
+	}
+	if flags.Utility2Limit < 1 || flags.Utility2Limit > 100 {
+		return fmt.Errorf("--utility2-limit must be between 1 and 100")
+	}
+	return nil
+}
+
+func fightCurrentEquipment(character schemas.CharacterSchema) map[string]string {
+	return map[string]string{
+		"weapon":     character.WeaponSlot,
+		"shield":     character.ShieldSlot,
+		"helmet":     character.HelmetSlot,
+		"body_armor": character.BodyArmorSlot,
+		"leg_armor":  character.LegArmorSlot,
+		"boots":      character.BootsSlot,
+		"amulet":     character.AmuletSlot,
+		"rune":       character.RuneSlot,
+		"ring1":      character.Ring1Slot,
+		"ring2":      character.Ring2Slot,
+		"artifact1":  character.Artifact1Slot,
+		"artifact2":  character.Artifact2Slot,
+		"artifact3":  character.Artifact3Slot,
+		"utility1":   character.Utility1Slot,
+		"utility2":   character.Utility2Slot,
+	}
+}
+
+func fightAnalyzeUtilities(characters []schemas.CharacterSchema, equipment []map[string]string, options []fightOptions, monster schemas.MonsterSchema) error {
+	loadouts := make([]map[string]string, len(characters))
+	limits := make([][2]int, len(characters))
+	managed := false
+	for i, option := range options {
+		loadouts[i] = maps.Clone(equipment[i])
+		if loadouts[i] == nil {
+			loadouts[i] = make(map[string]string)
+		}
+		limits[i] = [2]int{100, 100}
+		if option.Utility1 != "" {
+			loadouts[i]["utility1"] = option.Utility1
+			limits[i][0] = option.Utility1Limit
+			managed = true
+		}
+		if option.Utility2 != "" {
+			loadouts[i]["utility2"] = option.Utility2
+			limits[i][1] = option.Utility2Limit
+			managed = true
+		}
+	}
+	if !managed {
+		return nil
+	}
+	result, err := combat.AnalyzeUtilityRequirements(characters, loadouts, monster, limits)
+	if err != nil {
+		return err
+	}
+	for i := range options {
+		if options[i].Utility1 != "" {
+			options[i].Utility1Minimum = max(1, result.Maximum[i][0])
+		}
+		if options[i].Utility2 != "" {
+			options[i].Utility2Minimum = max(1, result.Maximum[i][1])
+		}
+	}
+	return nil
 }
 
 func (flags fightOptions) foodReserve() int {
@@ -432,6 +563,10 @@ func prepare(character schemas.CharacterSchema, monster schemas.MonsterSchema, f
 		FoodReserve:     flags.FoodReserve,
 		Utility1Reserve: flags.Utility1Reserve,
 		Utility2Reserve: flags.Utility2Reserve,
+		Utility1Limit:   flags.Utility1Limit,
+		Utility2Limit:   flags.Utility2Limit,
+		Utility1Minimum: flags.Utility1Minimum,
+		Utility2Minimum: flags.Utility2Minimum,
 	})
 	if err != nil {
 		return err
