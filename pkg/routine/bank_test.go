@@ -29,6 +29,52 @@ func TestBankDoesNothingWhenNoActionIsNeeded(t *testing.T) {
 	}
 }
 
+func TestBankDoesNotTravelForUnavailableFood(t *testing.T) {
+	character := schemas.CharacterSchema{
+		InventoryMaxItems: 100,
+		Layer:             "underground",
+		X:                 7,
+		Y:                 1,
+	}
+	for _, items := range [][]schemas.SimpleItemSchema{
+		nil,
+		{{Code: "cooked_chicken", Quantity: 10}},
+	} {
+		d := deps{
+			myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+				return items, nil
+			},
+		}
+		got, err := bank(d, character, BankOptions{
+			Food:     "apple",
+			FoodOnly: true,
+		})
+		if err != nil || got != character {
+			t.Fatalf("bank with items %v = %+v, %v", items, got, err)
+		}
+	}
+}
+
+func TestBankStopsWhenSimulatedUtilityMinimumCannotBeMet(t *testing.T) {
+	character := schemas.CharacterSchema{
+		InventoryMaxItems:    100,
+		Utility1Slot:         "small_health_potion",
+		Utility1SlotQuantity: 2,
+	}
+	d := deps{
+		myBankItems: func() ([]schemas.SimpleItemSchema, error) {
+			return nil, nil
+		},
+	}
+	_, err := bank(d, character, BankOptions{
+		Utility1:        "small_health_potion",
+		Utility1Minimum: 3,
+	})
+	if err == nil {
+		t.Fatal("expected an error before traveling with insufficient utilities")
+	}
+}
+
 func TestBankIgnoresMinimumForUnusedUtilitySlot(t *testing.T) {
 	character := schemas.CharacterSchema{InventoryMaxItems: 10}
 	d := deps{

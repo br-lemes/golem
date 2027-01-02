@@ -30,11 +30,12 @@ func foodCurrentQty(character schemas.CharacterSchema) int {
 	return total
 }
 
-func foodCheck(character schemas.CharacterSchema, food string, bankQty map[string]int) bool {
+func foodCheck(character schemas.CharacterSchema, food string, foodOnly bool, bankQty map[string]int) bool {
 	if food == "" || foodCurrentQty(character) >= foodMinThreshold {
 		return false
 	}
-	return len(foodCandidates(character, food, bankQty)) > 0
+	candidates := foodCandidates(character, food, bankQty)
+	return len(candidates) > 0 && (!foodOnly || candidates[0] == food)
 }
 
 func foodCandidates(character schemas.CharacterSchema, food string, bankQty map[string]int) []string {

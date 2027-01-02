@@ -7,6 +7,21 @@ import (
 	"github.com/br-lemes/golem/pkg/schemas"
 )
 
+func TestFoodCheckRespectsFoodOnly(t *testing.T) {
+	character := schemas.CharacterSchema{Level: 50}
+	stock := map[string]int{"cooked_chicken": 10}
+	if foodCheck(character, "apple", true, stock) {
+		t.Fatal("other food should not trigger a trip with food-only")
+	}
+	if !foodCheck(character, "apple", false, stock) {
+		t.Fatal("other food should be available as a fallback")
+	}
+	stock["apple"] = 1
+	if !foodCheck(character, "apple", true, stock) {
+		t.Fatal("requested food should trigger a trip")
+	}
+}
+
 func TestFoodCurrentQtyCountsOnlyPositiveFood(t *testing.T) {
 	inventory := []schemas.InventorySlotSchema{
 		{Code: "cooked_chicken", Quantity: 3},

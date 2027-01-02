@@ -63,7 +63,7 @@ func bank(d deps, character schemas.CharacterSchema, opts BankOptions) (schemas.
 	if err != nil {
 		return character, err
 	}
-	needsFood := !opts.NoFood && foodCheck(character, opts.Food, bankQty)
+	needsFood := !opts.NoFood && foodCheck(character, opts.Food, opts.FoodOnly, bankQty)
 	needsSpace := totalItems(character)+5 >= character.InventoryMaxItems
 	needsReserve := needsUtilityReserve(character, opts, plan)
 	atBank := characterAtBank(character)
